@@ -5078,6 +5078,23 @@
   },
   "components": {
     "schemas": {
+      "ResponsesContextManagementEntry": {
+        "type": "object",
+        "required": ["type"],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["compaction"],
+            "description": "Only `compaction` is supported."
+          },
+          "compact_threshold": {
+            "type": ["integer", "null"],
+            "minimum": 1000,
+            "description": "Rendered input tokens at which OpenAI compacts the conversation (minimum 1000)."
+          }
+        }
+      },
       "DecisionsStructuredDescription": {
         "description": "A non-empty string, JSON object, or JSON array used to describe a question or outcome.",
         "oneOf": [
@@ -11286,6 +11303,14 @@
             "type": "string",
             "enum": ["auto", "disabled"],
             "description": "Truncation strategy"
+          },
+          "context_management": {
+            "type": ["array", "null"],
+            "minItems": 1,
+            "items": {
+              "$ref": "#/components/schemas/ResponsesContextManagementEntry"
+            },
+            "description": "Server-side compaction (OpenAI Responses). On native OpenAI models NanoGPT forwards it to OpenAI, which compacts the conversation once its rendered input passes `compact_threshold` and returns a `compaction` output item; replay that item in `input` on later turns with the same API key settings, since only the account that produced it can read it. Compaction tokens are billed as OpenAI reports them in `usage`. Other models, and requests whose settings route them elsewhere, ignore it. Not available in Batch rows or with x402 payments on OpenAI models."
           },
           "user": {
             "type": "string",

@@ -152,6 +152,7 @@ For [inline reasoning effort updates](/api-reference/miscellaneous/inline-reason
 | `text` | object | No | Text output configuration (format + verbosity) |
 | `metadata` | object | No | Custom metadata (max 16 keys, 64 char keys, 512 char values) |
 | `truncation` | string | No | Truncation strategy: `auto` or `disabled` |
+| `context_management` | array or null | No | Server-side compaction on native OpenAI models: `[{ "type": "compaction", "compact_threshold": 200000 }]`. Other models ignore it. See [Server-side compaction](#server-side-compaction). |
 | `user` | string | No | Unique user identifier |
 | `seed` | integer | No | Optional integer forwarded on model/provider routes that support seeded sampling. This may improve reproducibility but does not guarantee identical output. Results can change if NanoGPT selects a different automatic or fallback route, or if the provider changes its backend. |
 | `conversation` | object | No | Conversation context: `{ id?: string, messages?: InputItem[] }` |
@@ -442,6 +443,27 @@ Clients that use `store: false` and do not use `previous_response_id` can replay
 ```
 
 In practice, append the provider-returned `output` array rather than constructing hosted-tool call items yourself.
+
+#### Server-Side Compaction
+
+On native OpenAI models, `context_management` asks OpenAI to compact the conversation once its rendered input passes `compact_threshold` tokens (minimum 1000). The response then contains one or more `compaction` output items, and the model continues from the compacted context in the same request.
+
+```json
+{
+  "model": "openai/gpt-6.2-astra",
+  "store": false,
+  "context_management": [{ "type": "compaction", "compact_threshold": 200000 }],
+  "input": [
+    { "type": "message", "role": "user", "content": "Continue the refactor." }
+  ]
+}
+```
+
+- Replay the returned `output` items in order, including every `compaction` item, in `input` on the next turn, or use `previous_response_id` with stored responses.
+- Only the OpenAI account that produced a `compaction` item can read it. Keep the same API key and BYOK settings for the conversation; a mismatch returns `compaction_endpoint_mismatch` instead of dropping the item.
+- Compaction tokens are billed as OpenAI reports them in `usage`. Balance checks and holds assume the model's full output allowance, because the compaction pass is not limited by `max_output_tokens`.
+- Other models, and requests whose settings route them elsewhere (for example a provider pick, Context Memory, or a Zero Data Retention key), ignore `context_management`.
+- Batch rows and x402 payments on OpenAI models return an error for `context_management`.
 
 ## Tools
 
