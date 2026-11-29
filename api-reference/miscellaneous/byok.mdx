@@ -1,11 +1,11 @@
 ---
 title: "Bring Your Own Key (BYOK)"
-description: "Route chat completions and page reading through your own provider API keys."
+description: "Route API text requests and page reading through your own provider API keys."
 ---
 
 ## Overview
 
-BYOK (Bring Your Own Key) lets you store API credentials for supported upstream providers and then opt-in per request to route through your own keys. You can also mark a saved key exclusive, so its models always run on it and never on credits (see [Exclusive keys](#exclusive-keys)). Page reading keys work differently: once saved, they are used automatically (see [Page reading keys](#page-reading-keys)).
+BYOK (Bring Your Own Key) lets you store API credentials for supported upstream providers and route API text requests through your own keys: per request, by default for your account or for one API key (see [Use saved keys by default](#use-saved-keys-by-default)), or exclusively for a model (see [Exclusive keys](#exclusive-keys)). Page reading keys work differently: once saved, they are used automatically (see [Page reading keys](#page-reading-keys)).
 
 Typical reasons to use BYOK:
 
@@ -14,9 +14,14 @@ Typical reasons to use BYOK:
 
 ## Availability
 
-BYOK is currently supported on:
+BYOK is supported on:
 
 - `POST /api/v1/chat/completions`
+- `POST /api/v1/responses` and `POST /api/v1/messages`. They run through Chat Completions and accept the same headers, `byok` body field and defaults.
+
+Responses requests that need OpenAI's native Responses API (for example hosted tools such as web search or code interpreter, computer use, or stored native history) can only run on a saved OpenAI key (`openai` or `openai-responses`). They use it only when the request sends `x-use-byok: true` or `byok.enabled: true`, or the API key's default is `only` (see [Use saved keys by default](#use-saved-keys-by-default)). The account's Prefer BYOK and a per-key `prefer` default don't apply to them; those requests run on credits. On a saved key they have no credit fallback: if the key fails, the request fails. Native requests on other models, such as Qwen with built-in tools, never run on a saved key: asking for one (including an `only` default) fails with code `byok_provider_not_supported`.
+
+These never run on a saved key: `POST /api/v1/completions` (a redacted request runs through Chat Completions and follows its rules), batches, Private Mode and Decision models.
 
 Page reading keys are also used by chat in the web app, `scraping` on `POST /api/v1/chat/completions`, `POST /api/scrape-urls` and `POST /api/v1/data/url/scrape`.
 
@@ -41,17 +46,17 @@ Keys are never shown again after saving (only a short suffix is displayed), so t
 
 ### API (NanoGPT key required)
 
-API keys can list and remove saved provider keys, and turn a saved key's [exclusive setting](#exclusive-keys) on or off (not OpenAI-compatible):
+API keys can list and remove saved provider keys, and change two routing settings: an API key's [BYOK default](#per-api-key-default) and a saved key's [exclusive setting](#exclusive-keys) (not OpenAI-compatible):
 
 ```http
 GET    /api/user/provider-keys
 DELETE /api/user/provider-keys?provider=<provider-slug>
-PATCH  /api/user/provider-keys   (exclusive setting only)
+PATCH  /api/user/provider-keys   (routing settings only)
 ```
 
 Adding or replacing a key and changing a ZDR declaration require the [web app](https://nano-gpt.com/byok). If your account has a sign-in factor, sign in with an identity linked to the account and confirm it's you. Guest accounts with no sign-in factor can continue using their session.
 
-API-key POST requests, and PATCH requests without an `exclusive` field, return HTTP 403 with code `owner_login_required`, including restricted API keys. DELETE remains available so scripts can quickly remove a leaked provider key.
+API-key POST requests, and PATCH requests with neither an `apiKeyByokMode` nor an `exclusive` field, return HTTP 403 with code `owner_login_required`, including restricted API keys. DELETE remains available so scripts can quickly remove a leaked provider key.
 
 Example: remove a provider key
 
@@ -110,6 +115,42 @@ You can control this via the request body:
 }
 ```
 
+To let a BYOK request continue on credits when your key fails with a retryable error, send `x-byok-fallback-to-credits: true` (or `byok.fallbackToCredits: true`). Send `false` to keep a request on your key even when a default below would fall back. Responses requests that need OpenAI's native Responses API have no credit fallback (see [Availability](#availability)).
+
+## Use Saved Keys By Default
+
+You don't have to send `x-use-byok` on every request.
+
+### Account default: Prefer BYOK
+
+Turn on **Prefer BYOK for API requests** at https://nano-gpt.com/byok. API text requests then try your first compatible saved key before NanoGPT's capacity. If no key matches, or the attempt fails with a retryable error, the request continues on credits at normal prices, after the normal balance checks. Send `x-byok-fallback-to-credits: false` to keep one request on your key, or `x-use-byok: false` (`byok.enabled: false`) to skip BYOK for one request.
+
+### Per-API-key default
+
+Each NanoGPT API key can have its own default, which replaces the account default for requests made with that key:
+
+| Mode | Requests made with the key |
+| --- | --- |
+| `off` | Use saved keys only when the request asks, even when the account prefers BYOK |
+| `prefer` | Try a saved key first and fall back to credits, as Prefer BYOK does |
+| `only` | Act as if each request sent `x-use-byok: true` and `x-byok-fallback-to-credits: false`: a request that can't run on a saved key fails instead of falling back to credits |
+
+A request's own `x-use-byok` header or `byok.enabled` field always wins. Under `only`, `x-byok-fallback-to-credits: true` restores the credit fallback for that request, except on requests that need the native Responses API. A key without a default follows the account default, so nothing changes until you set one. `only` applies where BYOK does (see [Availability](#availability)). Decision model and Advisor requests fail under it, as they do with `x-use-byok: true`, and so do Fusion requests: code `fusion_byok_unsupported` with `fusion` on Chat Completions, and code `fusion_failed` with the same message on `/api/v1/fusion/completions`. Send `x-use-byok: false` to run one on credits. Endpoints that never run on a saved key ignore it; to keep a model off credits everywhere, mark the key exclusive (below).
+
+Set or clear a key's default with your own API key (connected apps can't change it), or from a signed-in session on `/api/user/provider-keys/session`:
+
+```bash
+curl -X PATCH "https://nano-gpt.com/api/user/provider-keys" \
+  -H "Authorization: Bearer YOUR_NANOGPT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"apiKeyByokMode": {"apiKeyId": 123, "mode": "only"}}'
+```
+
+- `apiKeyId` is the key's numeric id, the `id` the [Management API](/api-reference/management-api) lists for it.
+- `mode` is `off`, `prefer` or `only`; `null` removes the key's default.
+- `GET /api/user/provider-keys` returns the defaults as `apiKeyByokModes`, keyed by API key id.
+- Revoking an API key removes its default.
+
 ## Exclusive Keys
 
 Mark a saved key exclusive ("use only this key") to run its models only on that key. An API request for a covered model then uses the key even without `x-use-byok` (with two Responses exceptions, below). If the key is missing, fails or can't serve the request, the request fails: it never falls back to credits or to another provider, whatever fallback the request asks for. Requests the key serves are normal BYOK requests (see [Pricing](#pricing)). Chat in the web app isn't affected.
@@ -136,11 +177,11 @@ A covered request that can't run on the key is refused before anything is charge
 
 | Code | HTTP | When |
 | --- | --- | --- |
-| `byok_exclusive_unsupported` | 400 (403 for a batch row refused while its batch runs) | The request takes a path that can't use a saved key: `POST /api/v1/completions`, batches, Decision models, Advisor and Fusion, inline moderation, inline effort updates (`configuration_update`), or a model Auto Model or a router chose for the request |
+| `byok_exclusive_unsupported` | 400 (403 for a batch row refused while its batch runs) | The request takes a path that can't use a saved key: `POST /api/v1/completions`, batches, Private Mode models listed on the key, Decision models, Advisor and Fusion, inline moderation, inline effort updates (`configuration_update`), or a model Auto Model or a router chose for the request |
 | `byok_exclusive_conflict` | 400 | The request sends `x-use-byok: false` (or `byok.enabled: false`) or names a different BYOK provider |
 | `byok_exclusive_unavailable` | 503 | Saved provider keys are temporarily unavailable; retry later |
 
-Two kinds of Responses requests use an exclusive key only when they send `x-use-byok: true`, and are refused with `byok_exclusive_unsupported` otherwise:
+Two kinds of Responses requests use an exclusive key only when they send `x-use-byok: true` or come from an API key whose default is `only`, and are refused with `byok_exclusive_unsupported` otherwise:
 
 - background requests (`background: true`)
 - requests that need OpenAI's native Responses API (for example hosted tools, computer use, or stored native history), which also need the exclusive key to be a saved OpenAI key
@@ -272,4 +313,4 @@ Important behavior:
 ## Security Notes
 
 - Never put provider keys in client-side code or public repos.
-- Store keys once in the web app and then enable BYOK per request.
+- Store keys once in the web app, then enable BYOK per request or with a default.

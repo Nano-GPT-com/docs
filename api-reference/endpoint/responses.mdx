@@ -114,6 +114,12 @@ curl https://api.nano-gpt.com/api/v1/responses/resp_abc123 \
   -H "x-encryption-key: YOUR_ENCRYPTION_KEY"
 ```
 
+## Bring Your Own Key (BYOK)
+
+Responses requests run on your saved provider keys as Chat Completions requests do: send `x-use-byok: true` (or `"byok": {"enabled": true}`), optionally with `x-byok-provider`, or rely on your account's Prefer BYOK or the API key's default.
+
+Requests that need OpenAI's native Responses API (for example hosted tools, computer use, or stored native history) run only on a saved OpenAI key, and only when the request asks for BYOK or the API key's default is `only`. The account's Prefer BYOK and a per-key `prefer` default don't apply to them; they run on credits. On a saved key they have no credit fallback. See [Bring Your Own Key (BYOK)](/api-reference/miscellaneous/byok).
+
 ## Create Response
 
 ### Request

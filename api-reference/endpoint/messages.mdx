@@ -509,6 +509,9 @@ For Bring Your Own Key:
 | --- | --- |
 | `x-use-byok` | Set to `true` to use your own API key |
 | `x-byok-provider` | Provider name for your key |
+| `x-byok-fallback-to-credits` | `true` to continue on credits when your key fails with a retryable error; `false` to never fall back |
+
+The `byok` body field (`{"byok": {"enabled": true, "provider": "openrouter"}}`), your account's Prefer BYOK and a per-API-key default apply too. See [Bring Your Own Key (BYOK)](/api-reference/miscellaneous/byok).
 
 ## Examples
 

@@ -960,7 +960,7 @@ For standard NanoGPT usage, provider credentials are handled automatically.
 BYOK lets you route requests through your own upstream provider credentials.
 
 - Configure keys once: https://nano-gpt.com/byok
-- Opt in per request via `x-use-byok: true` or `byok.enabled: true`
+- Opt in per request via `x-use-byok: true` or `byok.enabled: true`, or set a default: your account's Prefer BYOK, or a per-API-key default (`off`, `prefer` or `only`)
 - Optionally force the provider via `x-byok-provider` or `byok.provider`
 - Mark a saved key exclusive to run its models only on that key, never on credits ([Exclusive keys](/api-reference/miscellaneous/byok#exclusive-keys))
 - BYOK usage includes a **5% platform fee** (your provider bills you directly for usage)
