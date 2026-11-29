@@ -36,6 +36,12 @@ SillyTavern's NanoGPT source always connects to `https://nano-gpt.com/api/v1`, s
 
 SillyTavern handles World Info, lorebooks and character cards itself and adds the matching text to each request. They need no NanoGPT setting. In our test, an entry triggered by a keyword reached the model, and the model answered from it.
 
+## Cached input in long chats
+
+Keep fixed character instructions early and changing scene notes later. Editing an early message or inserting a lorebook entry near the start can reduce prefix reuse. See [making long chats cheaper with caching](/integrations/long-chat-caching) for a worked cost example and usage fields that prove a hit.
+
+The native NanoGPT branch in the SillyTavern release source checked November 29, 2026 forwards Claude cache enablement and TTL, but does not forward `claude.cachingAtDepth`. Changing that setting alone does not place a NanoGPT cache boundary. Explicit Claude cache controls on Chat Completions can select pay-as-you-go billing even for subscription users; read the [caching billing rules](/api-reference/miscellaneous/prompt-caching#subscription-billing-for-chat-completions) first.
+
 ## If a reply stops partway
 
 SillyTavern shows an error and keeps the text it received. Click **Regenerate** for a fresh reply, or **Continue** to carry on from the partial text.

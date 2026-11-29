@@ -1,0 +1,21 @@
+---
+title: 'Chub'
+description: 'Connection values and compatibility checks for Chub’s OpenAI reverse-proxy option.'
+---
+
+Chub documents an **OpenAI reverse proxy** option. NanoGPT can serve OpenAI-compatible Chat Completions, but Chub must also let you enter the exact NanoGPT model ID. A connection limited to OpenAI's preset model names cannot select a NanoGPT uncensored model.
+
+## Check your Chub connection options
+
+1. Open a character chat, open the menu, then **Secrets**. This is where Chub configures the API connection.
+2. Choose **OpenAI** and its reverse-proxy option. Use NanoGPT's own URL, `https://nano-gpt.com/api/v1`, and your key from [nano-gpt.com/api](https://nano-gpt.com/api). If the field explicitly asks for a full Chat Completions endpoint, use `https://nano-gpt.com/api/v1/chat/completions` instead.
+3. In the chat's **Configuration**, check whether the model control accepts a custom ID. Enter `deepseek/deepseek-v4.1-flash-1017-uncensored` only if it accepts that complete value.
+4. Save and send a short message. Check that the selected model remains the exact ID you entered.
+
+If Chub only offers preset GPT model names, stop here. Selecting a GPT name does not select the uncensored model. Use a frontend with custom-model support, such as [SillyTavern](/integrations/sillytavern), [Agnai](/integrations/agnai) or [KoboldAI Lite](/integrations/koboldai).
+
+Only enter your NanoGPT key into a frontend you trust. Do not use an unrelated public reverse proxy, share the key in a public preset, or include it in a support message.
+
+## What has been verified
+
+[Chub's API connection guide](https://docs.chub.ai/docs/the-basics/api-connections) documents OpenAI reverse-proxy support, and its [chat guide](https://docs.chub.ai/docs/the-basics/just-chatting) documents Secrets and Configuration. Those public guides do not establish custom model-ID support in the current signed-in interface. These instructions therefore describe the required compatibility check; they are not a claim of a completed live NanoGPT chat test. Public documentation checked November 29, 2026.

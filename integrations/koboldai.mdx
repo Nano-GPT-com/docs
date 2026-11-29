@@ -1,0 +1,25 @@
+---
+title: 'KoboldAI Lite'
+description: 'Use NanoGPT through KoboldAI Lite’s custom OpenAI-compatible connection.'
+---
+
+These instructions are for **KoboldAI Lite**, the browser frontend. NanoGPT does not provide a Kobold text-generation endpoint for a locally loaded KoboldAI or KoboldCpp model.
+
+## Connect a custom OpenAI endpoint
+
+1. Open [KoboldAI Lite](https://lite.koboldai.net/) and its connection settings. Choose the **OpenAI** connection option.
+2. Enter your NanoGPT API key from [nano-gpt.com/api](https://nano-gpt.com/api).
+3. Set the custom API URL to `https://nano-gpt.com/api/v1`. Turn **Add Ver. Num** off because this address already includes `/v1`.
+4. Set **Mode** to **Chat-Completions**. Leave **Non-Standard Fields** off to avoid sending extra samplers that the selected host may reject.
+5. Use **Fetch** to load models, or **Custom** to enter an exact model ID such as `deepseek/deepseek-v4.1-flash-1017-uncensored`.
+6. Leave **Use CORS Proxy** off. A CORS proxy would receive requests carrying your key. Connect and send a short message.
+
+KoboldAI Lite warns that reconnecting resets custom OpenAI URLs. Check the URL again after changing connections. Use your NanoGPT key only with a frontend you trust, and remove saved keys before sharing a browser profile or exported configuration.
+
+## If the reply fails
+
+Check that the request URL ends in `/api/v1/chat/completions`, with only one `/v1`. Copy the exact model ID from the [NanoGPT catalog](https://nano-gpt.com/models/text). If the server names an unsupported setting, disable that sampler and retry.
+
+For lower input costs in long sessions, keep the opening prompt stable and read [long-chat caching](/integrations/long-chat-caching).
+
+Controls checked against the [official KoboldAI Lite source](https://github.com/LostRuins/lite.koboldai.net), November 29, 2026. This source check is not a live authenticated chat test.
