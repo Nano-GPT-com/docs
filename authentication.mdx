@@ -43,9 +43,18 @@ curl "https://api.nano-gpt.com/api/v1/models" \
 
 - `401 Unauthorized`: Missing/invalid/revoked API key (or your key is inactive/expired, if your account has expiration enabled)
 - `403 Forbidden`: API key browser-origin restriction failed (`api_key_origin_not_allowed`)
+- `403 Forbidden`: the request came from an IP address that is not on the key's Allowed IPs list (`api_key_ip_not_allowed`). See [Allowed IPs](#allowed-ips)
 - `429 Too Many Requests`: Rate limit exceeded (per-second throughput, or a per-key daily cap if configured), or `authentication_rate_limited` when this key was rejected repeatedly. The authentication throttle is per key, not per IP; fix the key and honor `Retry-After` (see [Error Handling](/api-reference/miscellaneous/error-handling#authentication-rate-limiting))
 
 For rate-limit details, see [Rate Limits](/api-reference/miscellaneous/rate-limits).
+
+### Allowed IPs
+
+You can limit an API key to the IP addresses you call from. Open the key's settings on [https://nano-gpt.com/api](https://nano-gpt.com/api) and fill in **Allowed IPs**: one IPv4 or IPv6 address or CIDR range per line (for example `203.0.113.7` or `2001:db8::/48`), up to 20 entries. Leave the field empty to allow any IP; that is the default.
+
+A request with that key from any other address is refused with `403` and `error.code` `api_key_ip_not_allowed`, before anything is charged. The address that counts is the public IP NanoGPT sees: behind a proxy, VPN, NAT or a hosted platform, that is the egress address of that network, not your machine's local address.
+
+To fix the error, the key owner adds the address (or its range) to the key's Allowed IPs, or clears the field to remove the restriction. Retrying from the same address without changing the list fails the same way.
 
 ### Getting an API key
 

@@ -137,6 +137,7 @@ a temporary failure with `503`. Do not decide whether to retry by code alone.
 | `401` | `malformed_api_key` | Correct the API key format. |
 | `401` | `invalid_api_key` | The key is invalid, expired, revoked, or unsupported for feedback. Correct authentication before retrying. |
 | `403` | `api_key_origin_not_allowed` | The request violates the key's Origin restriction. Correct the request Origin or key policy. |
+| `403` | `api_key_ip_not_allowed` | The request's IP address is not on the key's Allowed IPs list. The key owner adds the address in the key's settings or removes the restriction. |
 | `403` | `payment_review_required` | Account API access is restricted pending review. Use website support. |
 | `404` | `feedback_not_found` | No report is accessible with this API key. Check the receipt ID and submitting key, then stop automatic retries. This response does not reveal whether another key owns a report. |
 | `410` | `feedback_unavailable` | The report was deleted or archived. Stop polling; this response does not include retry advice. |
