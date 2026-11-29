@@ -90,6 +90,7 @@ Embedding inputs are checked by the same content moderation as other OpenAI-mode
 - `GET /batches`
 - `GET /batches/{batch_id}`
 - `POST /batches/{batch_id}/cancel`
+- `DELETE /batches/{batch_id}`
 
 ### JSONL rules
 
@@ -194,6 +195,41 @@ curl https://api.nano-gpt.com/api/v1/files/file_output123/content \
 ```
 
 Batch statuses are `validating`, `in_progress`, `finalizing`, `completed`, `failed`, `expired`, `cancelling`, and `cancelled`. A completed batch normally has an `output_file_id`; row failures may also produce an `error_file_id`.
+
+### Delete a finished batch
+
+```bash
+curl -X DELETE https://api.nano-gpt.com/api/v1/batches/batch_abc123 \
+  -H "Authorization: Bearer $NANOGPT_API_KEY"
+```
+
+You can delete a `completed`, `failed`, `expired` or `cancelled` batch once its charge has settled. It then no longer appears in retrieve, list or cancel. Deleting doesn't change billing: the charge and usage records stay. The batch's input, output and error files stay until you delete them with `DELETE /files/{file_id}`. NanoGPT also deletes the provider's copies of the batch input and results once it has verified its own stored copy.
+
+The response reports NanoGPT's side (`deleted`) and the provider's (`upstream_deletion`) separately:
+
+```json
+{
+  "id": "batch_abc123",
+  "object": "batch.deleted",
+  "deleted": true,
+  "upstream_deletion": { "status": "deleted" }
+}
+```
+
+| HTTP | `upstream_deletion.status` | Meaning |
+| --- | --- | --- |
+| 200 | `deleted` | The provider confirmed deleting its copies |
+| 200 | `not_needed` | The provider held no copy |
+| 200 | `retained` | The provider keeps a copy that NanoGPT doesn't delete automatically; `reason` says why. This answer is final |
+| 503 | `pending` | Deleted on NanoGPT, but the provider hasn't confirmed its delete yet. The body adds an `error` with code `upstream_delete_pending`, and a `Retry-After` header is set. NanoGPT keeps retrying; repeat the request to check |
+
+Repeating the request on a deleted batch reports the provider's current state. Other errors:
+
+- `409` `batch_not_finished`: the batch is still running. Cancel it and wait until it is `cancelled`.
+- `409` `batch_settling`: the charge is still settling. Retry after `Retry-After`.
+- `409` `batch_changed`: the batch changed during the request. Retry.
+- `400` `inline_batch_delete_unsupported`: inline batches can't be deleted with this route.
+- `400` `message_batch_delete_endpoint`: native Message Batches use `DELETE /api/v1/messages/batches/{id}`.
 
 ### List and delete files
 
