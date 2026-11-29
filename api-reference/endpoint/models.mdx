@@ -226,7 +226,7 @@ When `detailed=true`, additional fields may be included per model:
 - `pricing.unit` — `per_million_tokens`, the unit of `prompt` and `completion`
 - `icon_url` — small icon representing the provider
 - `cost_estimate` — internal rollup used in UI for cost hints (for example `"$"`, `"$$"`, or an object)
-- `category` — optional category tag (for example `"flagship"`, `"mini"`, `"reasoning"`)
+- `category` — optional category tag (for example `"Uncensored"`)
 - `distillationPolicy` — optional policy metadata indicating whether model outputs may be used for distillation or output-based training under NanoGPT's recorded model-license rules
 
 ### Choosing callable models
@@ -490,7 +490,7 @@ Enhanced format with model descriptions, context lengths, and pricing:
 | `pricing` | object | Pricing information object |
 | `icon_url` | string | Path/URL for a small provider icon |
 | `cost_estimate` | string or object | Internal hints (for example `"$"` / `"$$"` or `{ cheap: true }`) |
-| `category` | string | Optional category (e.g., `"flagship"`, `"mini"`, `"reasoning"`) |
+| `category` | string | Optional category (e.g., `"Uncensored"`) |
 | `distillationPolicy` | object | Optional API-only distillation metadata. See [Distillation Policy](/api-reference/miscellaneous/distillation-policy). |
 
 ### Pricing Object Structure
