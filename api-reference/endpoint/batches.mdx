@@ -5,7 +5,7 @@ description: 'Run Chat Completions, Responses, and native Anthropic Message Batc
 
 ## Overview
 
-The NanoGPT Batch API runs many independent requests asynchronously at a lower token price than the equivalent synchronous calls. It is a good fit for classification, summarization, evals, synthetic data, document processing, and image analysis where immediate results are not required.
+The NanoGPT Batch API runs many independent requests asynchronously. Models with a discounted native batch route retain that discount; other models use normal per-request pricing. It is a good fit for classification, summarization, evals, synthetic data, document processing, and image analysis where immediate results are not required.
 
 Choose a workflow:
 
@@ -51,9 +51,11 @@ Completions, image generation, audio, video, transcription, TTS, moderation, and
 
 ### Chat Completions batches
 
-`/v1/chat/completions` batches support OpenAI, Claude, and Gemini models, and open-source models such as `openai/gpt-oss-120b`, `moonshotai/kimi-k3`, `z-ai/glm-5.2`, and `deepseek/deepseek-v4-pro`. Always submit the canonical NanoGPT model slug; upstream routing is handled automatically.
+`/v1/chat/completions` batches support all normal chat models available through the NanoGPT API. Submit the canonical NanoGPT model slug; routing is handled automatically.
 
-Open-source model rows run through NanoGPT's normal routing as individual requests, started at about one row per second, so they behave like synchronous requests: they cost the same or less, can choose a provider with the request's `provider` field, and accept `tools` and `response_format`. They do not accept NanoGPT add-ons such as web search, scraping, memory, characters, or BYOK, and every token limit they set must be greater than 0. Rows for OpenAI, Claude, and Gemini models run on the upstream batch API and do not accept `tools`, `functions`, `response_format`, or `structured_outputs`.
+Models with a supported native batch route keep that route and its discount. Other models run asynchronously through normal chat routing within the `24h` completion window, at the normal per-request price. Managed rows accept the request's `provider` field, `tools`, and `response_format`. They do not accept NanoGPT add-ons such as web search, scraping, memory, characters, or BYOK, and every token limit they set must be greater than 0. Native batch routes may reject `tools`, `functions`, `response_format`, and `structured_outputs`.
+
+TEE, private-execution, and zero-retention models cannot be used in batches because batch processing stores inputs. API keys and teams requiring Zero Data Retention cannot create batches either. Decisions models remain on their own [Decisions endpoint](/api-reference/endpoint/decisions) and are not batch chat models.
 
 The `:thinking` suffix is accepted where a thinking variant is configured. Claude thinking aliases are also accepted for compatible models; a numeric thinking budget must be lower than `max_tokens`.
 
@@ -117,7 +119,7 @@ Batches for `google/gemini-3.8-flash`, `google/gemini-3.7-flash`, `google/gemini
 
 Links must use HTTPS and point at a public video: watch, `youtu.be`, Shorts, live, and embed links work. Each request can link up to two videos. Other video sources, `start_offset` and `end_offset`, and YouTube links sent as `image_url` are rejected.
 
-Gemini's batch upstreams can't read YouTube links, so when any row in a batch has one, every row in that batch runs through NanoGPT's normal routing, like open-source model rows. These rows cost the same as synchronous requests, without the 50% batch discount. A video's length isn't known until the model reads it, so each video row reserves the model's full input limit of 1,048,576 tokens at creation. The unused part of the reservation is released when the batch settles.
+Gemini's batch upstreams can't read YouTube links, so when any row in a batch has one, every row in that batch runs through NanoGPT's normal routing, like other managed rows. These rows cost the same as synchronous requests, without the 50% batch discount. A video's length isn't known until the model reads it, so each video row reserves the model's full input limit of 1,048,576 tokens at creation. The unused part of the reservation is released when the batch settles.
 
 Responses rows require a non-empty `input` and an integer `max_output_tokens` of at least `16`.
 
@@ -513,9 +515,8 @@ Remote HTTP(S) image URLs and image data URLs are accepted. Structured output th
 
 Batch jobs use NanoGPT account balance and do not use subscription included tokens. At creation, NanoGPT checks the balance against a conservative maximum-liability estimate based on the input and output caps. Completed usage is charged once after the batch reaches a terminal state. If there is no billable usage, no usage charge is created.
 
-- **OpenAI, Claude, and Gemini models, and some fine-tuned models:** token usage is priced 50% below the equivalent synchronous request. Non-token charges, where supported, keep their normal rate. A Gemini batch with a [YouTube video](#youtube-videos-with-gemini) is the exception: its rows are charged like open-source model rows.
-- **Other open-source models:** each row is charged exactly what the same synchronous request costs, including the automatic routing price, your subscriber discount, and the price of any provider you select. Rows are priced in USD, and a batch never costs more than the amount reserved when it was created.
-- **Open-source models with a batch price:** some models, such as `moonshotai/kimi-k3`, have a lower batch price for rows that use automatic routing. An alias such as `moonshotai/kimi-latest` uses the batch price of the model it points to. A row that sets `provider` pays that provider's normal price instead. A row never costs more than the same synchronous request.
+- **Text models with discounted native batch support:** retain their native batch discount. Non-token charges, where supported, keep their normal rate.
+- **Other normal chat models:** each completed row uses normal per-request pricing through normal routing. Discounts do not reduce a request below its processing cost. Failed and refundable requests are not charged. Completed requests are charged exactly once, and unused reservations are refunded after settlement. If charge evidence is incomplete, settlement waits for verification rather than estimating a charge or releasing the hold.
 - **Embedding models:** input tokens are priced 50% below the synchronous embedding price: $0.01, $0.065, and $0.05 per million tokens for `text-embedding-3-small`, `text-embedding-3-large`, and `text-embedding-ada-002`. There are no output tokens. At creation, NanoGPT holds the estimated input cost plus 20%, with a $0.0001 minimum, then charges the tokens reported for successful rows. Failed rows are not charged.
 
 Each model page shows its Batch API price. Use the live pricing page or pricing API as the source of truth.
