@@ -105,6 +105,28 @@ This uses OpenCode's built-in NanoGPT catalogue. A `models` block is optional fo
 
 OpenCode also supports `opencode.jsonc` for configs with comments. The examples here use strict JSON.
 
+### Use an environment variable instead
+
+To use a key from your terminal environment instead of `auth.json`, set `NANOGPT_API_KEY` before launching OpenCode and merge this provider configuration into `opencode.json`:
+
+```json
+{
+  "provider": {
+    "nano-gpt": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "NanoGPT",
+      "env": ["NANOGPT_API_KEY"],
+      "options": {
+        "baseURL": "https://api.nano-gpt.com/api/v1",
+        "apiKey": "{env:NANOGPT_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+The `env` entry lets OpenCode find `NANOGPT_API_KEY` in the environment; the built-in models.dev provider uses `NANO_GPT_API_KEY` instead.
+
 ## Usage
 
 After setup, start OpenCode:
