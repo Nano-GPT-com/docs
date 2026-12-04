@@ -139,6 +139,7 @@
           "api-reference/miscellaneous/javascript",
           "api-reference/miscellaneous/context-memory",
           "api-reference/miscellaneous/typescript",
+          "api-reference/miscellaneous/python",
           "api-reference/miscellaneous/mcp-server"
         ]
       },
