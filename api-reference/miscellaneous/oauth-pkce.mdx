@@ -538,8 +538,10 @@ async function getTopUpLink(accessToken, clientId) {
 With a registered callback such as `https://app.example/oauth/callback`,
 `return_to` can point to any page on `https://app.example`. NanoGPT checks the
 scheme, host and port against the active client’s registered redirect URIs.
-The amount is optional and editable. Keep the OAuth key on your server and
-send the user to checkout in the browser signed in to their NanoGPT account.
+The amount is optional and editable. Keep the OAuth key on your server.
+If the browser is signed out, NanoGPT asks the user to sign in and then reopens
+the same checkout. Ask users to check the account shown before paying. It
+should be the account they connected to your app.
 
 NanoGPT automatically returns users after a card top-up is credited only for a
 verified app. To request verification, email [contact@nano-gpt.com](mailto:contact@nano-gpt.com)
