@@ -541,9 +541,14 @@ scheme, host and port against the active client’s registered redirect URIs.
 The amount is optional and editable. Keep the OAuth key on your server and
 send the user to checkout in the browser signed in to their NanoGPT account.
 
-NanoGPT returns the user automatically after a card top-up is credited.
-For crypto, the user can choose **Return to your app** after credit arrives.
-The user can also return before paying. Check the balance again when your app
+NanoGPT automatically returns users after a card top-up is credited only for a
+verified app. To request verification, email [contact@nano-gpt.com](mailto:contact@nano-gpt.com)
+with your client ID and app website.
+
+For self-registered and shortcut clients, users choose a link such as **Return to
+app.example**. NanoGPT shows the destination host, including any non-default
+port. Crypto top-ups always use a manual return link. Users can also return
+before paying. Check the balance again when your app
 resumes before continuing a paid operation.
 
 ## Token and Key Behavior
