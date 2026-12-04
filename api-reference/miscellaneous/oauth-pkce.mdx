@@ -509,7 +509,8 @@ Request `api.use balance.read` during authorization. If an existing key receives
 Call `POST https://api.nano-gpt.com/api/check-balance` from your app server with the
 user’s OAuth key. The response includes `usd_balance`, `nano_balance` (XNO),
 and `usd_spendable_balance` (USD after pending usage). A null spendable balance
-means NanoGPT could not determine pending usage.
+means NanoGPT could not determine pending usage. NanoGPT allows 60 checks per
+minute per calling IP, shared by users of the same app server. Avoid polling.
 
 For example, an app that uses USD can offer a $10 top-up when spendable USD
 falls below $1. Return the resulting URL to the browser as a “Top up” link.
@@ -521,9 +522,13 @@ async function getTopUpLink(accessToken, clientId) {
     headers: { Authorization: `Bearer ${accessToken}` },
     cache: "no-store",
   });
-  if (!response.ok) throw new Error(`Balance check failed (${response.status})`);
-  const { usd_spendable_balance } = await response.json();
-  if (usd_spendable_balance == null || usd_spendable_balance >= 1) return null;
+  if (response.ok) {
+    const { usd_spendable_balance } = await response.json();
+    if (usd_spendable_balance >= 1) return null;
+  } else if (response.status !== 429) {
+    throw new Error(`Balance check failed (${response.status})`);
+  }
+  // With an unknown balance or a rate limit, leave top-up available as an option.
 
   const pay = new URL("https://nano-gpt.com/pay");
   pay.search = new URLSearchParams({
