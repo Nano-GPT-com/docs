@@ -58,7 +58,7 @@ Example response:
   "grant_types_supported": ["authorization_code"],
   "code_challenge_methods_supported": ["S256"],
   "token_endpoint_auth_methods_supported": ["none"],
-  "scopes_supported": ["models.read", "api.use"],
+  "scopes_supported": ["models.read", "api.use", "balance.read", "usage.read", "payments.write", "providers.read", "feedback.write"],
   "service_documentation": "https://nano-gpt.com/auth.md",
   "resource_documentation": "https://nano-gpt.com/api",
   "x-nanogpt-token-format": "sk-nano-api-key",
@@ -80,6 +80,7 @@ Additional machine-facing metadata:
 | Scope | Meaning |
 | --- | --- |
 | `models.read` | Read public NanoGPT model catalogs and pricing metadata |
+| `balance.read` | Read the user’s balance and spendable USD |
 | `api.use` | Use NanoGPT API endpoints with a user-approved API key, bounded by account balance and per-key settings |
 
 For this MVP, OAuth requests must include `api.use` because the returned access token is a spend-capable API key.
@@ -222,6 +223,7 @@ Success response:
   "key": "sk-nano-...",
   "access_token": "sk-nano-...",
   "token_type": "Bearer",
+  "client_id": "ngpt_callback_...",
   "scope": "models.read api.use",
   "user_id": "..."
 }
@@ -497,6 +499,52 @@ Common API surfaces:
 - `POST /api/v1/chat/completions`
 - `POST /api/v1/responses`
 - `POST /api/v1/messages`
+
+## Check balance and send users to top up
+
+Request `api.use balance.read` during authorization. If an existing key receives
+`403 insufficient_scope`, ask the user to approve the additional scope. Use the
+`client_id` from standard registration or from the shortcut key exchange.
+
+Call `POST https://api.nano-gpt.com/api/check-balance` from your app server with the
+user’s OAuth key. The response includes `usd_balance`, `nano_balance` (XNO),
+and `usd_spendable_balance` (USD after pending usage). A null spendable balance
+means NanoGPT could not determine pending usage.
+
+For example, an app that uses USD can offer a $10 top-up when spendable USD
+falls below $1. Return the resulting URL to the browser as a “Top up” link.
+
+```js
+async function getTopUpLink(accessToken, clientId) {
+  const response = await fetch("https://api.nano-gpt.com/api/check-balance", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+    cache: "no-store",
+  });
+  if (!response.ok) throw new Error(`Balance check failed (${response.status})`);
+  const { usd_spendable_balance } = await response.json();
+  if (usd_spendable_balance == null || usd_spendable_balance >= 1) return null;
+
+  const pay = new URL("https://nano-gpt.com/pay");
+  pay.search = new URLSearchParams({
+    client_id: clientId,
+    return_to: "https://app.example/workspace",
+    amount: "10",
+  }).toString();
+  return pay.href;
+}
+```
+
+With a registered callback such as `https://app.example/oauth/callback`,
+`return_to` can point to any page on `https://app.example`. NanoGPT checks the
+scheme, host and port against the active client’s registered redirect URIs.
+The amount is optional and editable. Keep the OAuth key on your server and
+send the user to checkout in the browser signed in to their NanoGPT account.
+
+NanoGPT returns the user automatically after a card top-up is credited.
+For crypto, the user can choose **Return to your app** after credit arrives.
+The user can also return before paying. Check the balance again when your app
+resumes before continuing a paid operation.
 
 ## Token and Key Behavior
 
