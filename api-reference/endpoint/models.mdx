@@ -219,6 +219,7 @@ When `detailed=true`, additional fields may be included per model:
 - `context_length` — total context window shared by input and generated output (if known)
 - `max_output_tokens` — max output tokens (if known)
 - `capabilities` — feature flags (see below)
+- `sampling_parameters` — declared sampling support for automatic routes and, when available, public provider entries (see below)
 - `supported_service_tiers` — alternate `service_tier` values accepted by the model (`flex`, `fast`, and/or the legacy `priority` alias); an empty array means only the default tier is available
 - `pricing.prompt` and `pricing.completion` — current per-million-token prices in USD
 - `pricing.cacheReadInputPer1kTokens`, `pricing.cacheWriteInputPer1kTokens` and `pricing.cacheWriteInputPer1kTokens1h` — cache read, 5-minute cache write and 1-hour cache write prices in USD per 1,000 tokens, when the model has them (see [Pricing Object Structure](#pricing-object-structure))
@@ -257,6 +258,50 @@ entries can omit the field. Availability can change after discovery. Requests
 blocked by the TEE verification check return `503` with code
 `tee_verification_unavailable`; choose another available TEE model. See
 [TEE Verification](/api-reference/tee-verification#model-availability).
+
+### Discovering sampling parameter support
+
+Request `GET /api/v1/models?detailed=true` and inspect each text model's `sampling_parameters`. The basic list omits this field. Use the live declaration rather than a static per-model sampler table, because providers and their limits change.
+
+```bash
+curl -s "https://api.nano-gpt.com/api/v1/models?detailed=true" \
+  | jq '.data[] | select(.available != false) | {id, sampling_parameters}'
+```
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `declared` means a complete declaration is available. `unknown` means no complete declaration is available. `partial` means the routes being combined do not all have complete declarations. Neither `unknown` nor `partial` means unsupported. |
+| `scope` | `automatic_routes` identifies the model-level automatic-routing declaration. |
+| `supported_parameters` | Included for a complete declaration. At model level, this is the intersection of declared route support: a setting is listed only if every route in the declaration supports it individually. It is not the union of everything any provider supports. |
+| `constraints` | Optional per-parameter limits: `minimum`, `maximum`, or `max_items` (for example, the maximum number of stop sequences). |
+| `conditional_parameters` | Settings that also depend on reasoning mode or other controls. Listed settings are not a promise that every combination works. |
+| `providers` | Optional provider-specific declarations, each with a public `provider` ID and its own `status`, supported settings and constraints. Entries follow the caller-visible provider list and account policy filters. |
+
+For example, this excerpt of a Kimi K3 entry shows the shape of the model-level and provider-level declarations. Other fields and provider entries are omitted; fetch the live catalog for current values:
+
+```json
+{
+  "id": "moonshotai/kimi-k3",
+  "sampling_parameters": {
+    "status": "declared",
+    "scope": "automatic_routes",
+    "supported_parameters": ["max_tokens", "max_completion_tokens", "stop", "seed"],
+    "constraints": { "max_tokens": { "maximum": 1048576 } },
+    "providers": [
+      {
+        "provider": "moonshot",
+        "status": "declared",
+        "supported_parameters": ["max_tokens", "max_completion_tokens", "stop", "seed"],
+        "constraints": { "max_tokens": { "maximum": 1048576 } }
+      }
+    ]
+  }
+}
+```
+
+These declarations come from request-handling rules and provider capability data, not a fresh generation test. Parameters are considered individually; combinations and reasoning modes can impose extra restrictions. An omitted constraint does not mean an unlimited range. A complete declaration can contain an empty supported list; an incomplete declaration can omit the list entirely.
+
+Use the [provider-discovery endpoint](/api-reference/miscellaneous/provider-selection#discover-providers-and-pricing) to check whether a model supports provider selection and which providers are available. For what actually changed on a completion request, read [effective sampler parameters](/api-reference/endpoint/chat-completion#effective-sampler-parameters), including the explicit-provider rules, output-budget reductions, and stop-list handling.
 
 ### Discovering service-tier support
 

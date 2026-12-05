@@ -51,6 +51,7 @@ Use the jump list below to navigate the long-form reference quickly.
   </Accordion>
   <Accordion title="Sampling & decoding">
     - [Sampling & Decoding Controls](#sampling-decoding-controls)
+    - [Effective sampler parameters](#effective-sampler-parameters)
     - [Temperature & Nucleus](#temperature-nucleus)
     - [Length & Stopping](#length-stopping)
     - [Penalties & Repetition Guards](#penalties-repetition-guards)
@@ -233,7 +234,56 @@ Send `models` to list other models to try if one fails before any output is sent
 
 ## Sampling & Decoding Controls
 
-The `/api/v1/chat/completions` endpoint accepts a full set of sampling and decoding knobs. All fields are optional; omit any you want to leave at provider defaults.
+The `/api/v1/chat/completions` endpoint accepts the controls below, but support depends on the model, provider, reasoning mode, and combination of settings. NanoGPT forwards supported controls such as `temperature`, `top_p`, `top_k`, `min_p`, `top_a`, `frequency_penalty`, `presence_penalty`, `repetition_penalty`, `seed`, `stop`, and `logit_bias` to the provider. Extended controls such as `typical_p`, `tfs`, and Mirostat are available only on compatible routes.
+
+All fields are optional. Omitted fields use the route's defaults, which can differ between providers. Check [sampling support in the detailed model catalog](/api-reference/endpoint/models#discovering-sampling-parameter-support) before choosing settings; accepting a field at the API boundary does not mean every provider can use it.
+
+### Effective sampler parameters
+
+NanoGPT can adjust or omit settings to meet provider limits. The optional `effective_sampler_parameters` response field explains recorded changes to the request sent upstream. It is a list of changes, not a complete list of all active settings or provider defaults, and it does not prove how a remote inference engine used a setting. The metadata is separate from the generated answer text.
+
+| Routing | When a requested setting cannot be used unchanged |
+| --- | --- |
+| Auto | NanoGPT may use another compatible route, adjust a value to a provider limit, or omit an unsupported sampler. Recorded changes appear in the response metadata. Some incompatible requests still return a parameter error. |
+| Explicit provider, such as `X-Provider` or a body `provider` string | A meaningful sampler value that would have to be changed or discarded returns HTTP `400` with `error.code: "unsupported_parameter"` and `error.param` naming the setting. Choose another value, provider, or Auto routing. A soft provider ranking preference does not by itself pin a provider. |
+
+Neutral values that disable a control, such as `top_p: 1`, `repetition_penalty: 1`, or `min_p: 0`, may be omitted without an error, even with an explicit provider. These neutral omissions are not listed as changes. Output-budget reductions are also allowed with an explicit provider and are reported. A near-greedy `top_p: 0` can be mapped to a small positive provider minimum, up to `0.01`, and reported as `provider_minimum` without refusal.
+
+**Output limits:** `max_tokens` is an upper bound. Before dispatch, a route can trim it to the model/provider output limit or the remaining context budget. A recorded reduction appears with the requested and effective values. This does not guarantee that an oversized budget will be accepted: [provider selection also filters routes by their advertised output limits](/api-reference/miscellaneous/provider-selection#output-limits).
+
+**Stop sequences:** NanoGPT preserves the full explicit stop list rather than silently cutting it down to a provider's maximum count. Routes that cannot accept the full list are skipped. If no compatible route remains, the request returns a parameter error with `code: "unsupported_parameter"` and `param: "stop"`. Reduce the list or choose a compatible provider.
+
+#### Reading the metadata
+
+- **Non-streaming:** Read the top-level `effective_sampler_parameters` array in the JSON response. When changes exist, <code>X-NanoGPT-Effective-Sampler-Parameters</code> carries the same JSON list and is exposed to browser clients.
+- **Streaming:** Read `effective_sampler_parameters` on the final completion or usage chunk before `data: [DONE]`. The effective-parameters header is omitted for SSE because a fallback can change the settings after headers have been sent. Preserve metadata chunks even when they contain no answer text.
+- **Dropped controls:** `dropped_sampler_parameters` lists omitted sampler names when applicable. <code>X-NanoGPT-Dropped-Sampler-Parameters</code> is a comma-separated list when omissions are known before headers; <code>X-NanoGPT-Usage-Note</code> gives a short explanation. For streams, the final chunk is authoritative.
+
+Each adjustment has the following fields:
+
+| Field | Meaning |
+| --- | --- |
+| `parameter` | The setting that changed. |
+| `requested` | The requested value. |
+| `effective` | The value sent upstream; `null` means omitted. |
+| `reason` | `unsupported_parameter` for an omission, `provider_constraint` for a limit or rewrite, or `provider_minimum` for the near-greedy `top_p` mapping. |
+| `provider` | Optional: the explicitly selected provider. Auto adjustments do not disclose the serving provider. |
+
+Stop text and token-bias maps are not echoed. When changes to `stop` or `logit_bias` are reported, their values are summarized as counts or entry counts; a rewrite can also include `rewritten` or `changed_entries`.
+
+For example, this is a possible response excerpt when Auto omits a non-neutral `min_p` and reduces an output budget. Other response fields are omitted here:
+
+```json
+{
+  "effective_sampler_parameters": [
+    { "parameter": "min_p", "requested": 0.1, "effective": null, "reason": "unsupported_parameter" },
+    { "parameter": "max_tokens", "requested": 8192, "effective": 4096, "reason": "provider_constraint" }
+  ],
+  "dropped_sampler_parameters": ["min_p"]
+}
+```
+
+These fields are optional; clients should handle responses without them. An absent field is not a complete support declaration or a list of unchanged defaults. The same adjustment metadata is available on [legacy Completions](/api-reference/endpoint/completion), for the controls that endpoint supports.
 
 ### Temperature & Nucleus
 
@@ -254,9 +304,9 @@ The `/api/v1/chat/completions` endpoint accepts a full set of sampling and decod
 
 | Parameter | Range/Default | Description |
 | --- | --- | --- |
-| `max_tokens` | 1+ (provider default) | Upper bound on generated tokens. If omitted, NanoGPT does not enforce an explicit default and the routed provider/model default applies. |
+| `max_tokens` | 1+ (route default) | Upper bound on generated tokens, subject to output and remaining-context limits. See [effective sampler parameters](#effective-sampler-parameters). |
 | `min_tokens` | 0+ (default 0) | Minimum completion length when provider supports it. |
-| `stop` | string or string[] | Stop sequences passed upstream. |
+| `stop` | string or string[] | Explicit stop sequences are preserved in full; an incompatible count can cause routing to skip a provider or return a parameter error. |
 | `stop_token_ids` | int[] | Stop generation on specific token IDs (limited provider support). |
 | `include_stop_str_in_output` | boolean (default false) | Keep the stop sequence in the final text where supported. |
 | `ignore_eos` | boolean (default false) | Continue even if the model predicts EOS internally. |
@@ -290,41 +340,33 @@ Seeded generation is best-effort. To reduce avoidable variation:
 - Use a low or zero `temperature` where supported.
 - Do not treat seeded output as byte-identical. Record provider, route, and system-fingerprint metadata when NanoGPT exposes reliable values.
 
-NanoGPT will publish a seed-support matrix when reliable route-level capability data is available. Until then, do not infer seed support from endpoint compatibility alone.
+Check `seed` in the detailed model catalog's [sampling declarations](/api-reference/endpoint/models#discovering-sampling-parameter-support). An `unknown` or `partial` declaration does not establish seed support or lack of support.
 
 ### Usage notes
 
-- Parameters can be combined (e.g., `temperature` + `top_p` + `top_k`), but overly narrow settings may lead to early stops.
-- Invalid ranges yield a 400 before reaching the provider.
-- Provider defaults apply to any omitted field.
+- Combine parameters only when the model/provider supports the combination. Reasoning modes can impose further restrictions.
+- Invalid types and API-level ranges return a `400`; route-specific limits can also lead to adjustments or parameter errors as described above.
+- Route defaults apply to any omitted field.
 
 ### Example request
 
 ```bash
-curl -X POST https://api.nano-gpt.com/api/v1/chat/completions \
+curl -i https://api.nano-gpt.com/api/v1/chat/completions \
   -H "Authorization: Bearer YOUR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "google/gemini-3-flash-preview",
+    "model": "{{example-text-model}}",
     "messages": [
       {"role": "user", "content": "Write a creative story about space exploration"}
     ],
     "temperature": 0.8,
-    "top_p": 0.9,
-    "top_k": 40,
-    "tfs": 0.8,
-    "typical_p": 0.95,
-    "mirostat_mode": 2,
-    "mirostat_tau": 5,
-    "mirostat_eta": 0.1,
-    "max_tokens": 500,
-    "frequency_penalty": 0.3,
-    "presence_penalty": 0.1,
-    "repetition_penalty": 1.1,
-    "stop": ["###"],
-    "seed": 42
+    "top_p": 1,
+    "max_tokens": 2048,
+    "stream": false
   }'
 ```
+
+`-i` includes response headers. Inspect the JSON and headers for any recorded adjustments; this request does not guarantee that an adjustment will be necessary. Add an explicit provider only after checking that provider's sampling declaration.
 
 ## Structured Outputs (response_format)
 

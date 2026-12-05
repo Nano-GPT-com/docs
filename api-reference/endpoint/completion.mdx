@@ -14,3 +14,7 @@ openapi: 'POST /v1/completions'
 <Note>
   The body `provider` field accepts either the existing provider ID string or a structured routing object with fields such as `order`, `only`, `ignore`, `sort`, `max_price`, `allow_fallbacks`, and `require_parameters`. See [Provider Selection > Provider Routing Object](/api-reference/miscellaneous/provider-selection#provider-routing-object).
 </Note>
+
+## Sampling adjustments
+
+For controls supported by this endpoint, Completions returns the same [effective sampler parameter metadata](/api-reference/endpoint/chat-completion#effective-sampler-parameters) as Chat Completions: an optional `effective_sampler_parameters` JSON field and a non-streaming response header, or metadata on the final completion/usage chunk for SSE. Explicit-provider sampler refusals, output-budget reductions, and preservation of explicit stop lists follow the same rules. This does not make every Chat Completions control available on the legacy endpoint.

@@ -450,9 +450,11 @@ Most `/v1/responses` requests also run through the same routing. Some can only r
 
 ### Output limits
 
-Providers can accept different maximum output budgets for the same model. A provider whose `maxOutputTokens` is lower than the request's `max_tokens`, `max_completion_tokens` or `max_output_tokens` is skipped, including under `sort: "price"` and `max_price` routing. NanoGPT does not lower your budget to fit a provider.
+Providers can accept different maximum output budgets for the same model. During provider selection, a provider whose `maxOutputTokens` is lower than the request's `max_tokens`, `max_completion_tokens` or `max_output_tokens` is skipped, including under `sort: "price"` and `max_price` routing.
 
 For example, with `max_tokens: 131072`, a provider whose `maxOutputTokens` is `128000` is never chosen, even when it is the cheapest. To keep a provider eligible, send a budget at or below its `maxOutputTokens`, or omit `max_tokens`. Check `providers[].maxOutputTokens` from the [discovery endpoint](#discover-providers-and-pricing) before sending large budgets.
+
+After routing, request preparation can still reduce an output budget to a model/provider limit or the remaining context. Recorded reductions appear in [effective sampler parameters](/api-reference/endpoint/chat-completion#effective-sampler-parameters) and are allowed even with an explicitly selected provider. Meaningful unsupported sampler settings are refused for an explicit provider; neutral omissions are allowed. Check [sampling support](/api-reference/endpoint/models#discovering-sampling-parameter-support) for the current model/provider declaration.
 
 ### Validation
 
