@@ -170,7 +170,7 @@ Summary statistics for the request:
 ## Pricing
 
 - **Cost**: \$0.0015 per successfully scraped URL. With automatic routing, a PDF costs \$0.0015 per page; with `provider: "linkup"`, it costs \$0.0015 per URL. Stealth mode costs 5×.
-- **Billing**: You are only charged for URLs that are successfully scraped
+- **Billing**: A URL that fails is free when the page reader confirms it did no paid work. Two cases are still charged: if a Linkup response is lost after the request was sent, the quoted fee is charged even though no content comes back; and if a page reader reports a paid read that returns an empty page, that read is charged.
 - **Payment Methods**: USD balance or Nano (XNO) cryptocurrency
 - **Your own key**: If you save a Firecrawl, Berrycrawl or Linkup key on the [BYOK page](https://nano-gpt.com/byok), reads it serves are free on NanoGPT and your provider bills you directly. Balance checks skip them. See [Page reading keys](/api-reference/miscellaneous/byok#page-reading-keys).
 - **Note (inline chat scraping)**: Inline URL scraping inside `POST /api/v1/chat/completions` (via `scraping: true`) is billed separately at the same **\$0.0015 per successfully scraped URL**. Use this endpoint when you want to pass an explicit list of URLs.
@@ -279,7 +279,7 @@ A: URLs can be rejected for several reasons:
 A: The scraper fetches static HTML content. Sites that rely heavily on JavaScript may not return complete content.
 
 **Q: What happens if a URL fails to scrape?**
-A: You are not charged for failed URLs. The response will include an error message for that specific URL.
+A: Usually nothing is charged, and the response includes an error message for that URL. Two cases are charged: a Linkup response lost after the request was sent (the quoted fee), and a paid read that returns an empty page. See [Pricing](#pricing).
 
 **Q: Is there a sandbox/test environment?**
-A: You can test with your regular API key. Since you're only charged for successful scrapes, failed attempts during testing won't cost anything.
+A: You can test with your regular API key. Most failed attempts cost nothing; the two charged cases are listed under [Pricing](#pricing).
