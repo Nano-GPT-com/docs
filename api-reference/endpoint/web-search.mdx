@@ -37,26 +37,6 @@ Either auth header is supported:
   `YOUR_API_KEY`
 </ParamField>
 
-## Accountless Lightning L402 Payment
-
-For accountless payment, prefer the public Data API path:
-
-```bash
-curl -i https://api.nano-gpt.com/api/v1/data/web/search \
-  -H "Content-Type: application/json" \
-  -H "x-x402: true" \
-  -d '{
-    "query": "What happened in AI this week?",
-    "provider": "linkup",
-    "depth": "standard",
-    "outputType": "sourcedAnswer"
-  }'
-```
-
-To request an accountless Lightning L402 quote, send the API request without `Authorization` or `x-api-key`, and include `x-x402: true`. NanoGPT will return `402 Payment Required` with the Lightning L402 payment option when available. This endpoint supports accountless Lightning L402 payments where listed by `GET /api/v1/x402/endpoints`, using only Lightning L402 when advertised. See [Accountless Lightning L402 API Payments](/api-reference/miscellaneous/x402) for the full flow.
-
-If you receive `401 missing_api_key` immediately, check that the initial quote request includes `x-x402: true`. Without that header, NanoGPT does not enter the accountless quote flow.
-
 ## Request body
 
 <ParamField body="query" type="string">

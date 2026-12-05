@@ -28,25 +28,6 @@ Use either header:
 - `Authorization: Bearer YOUR_API_KEY`
 - `x-api-key: YOUR_API_KEY`
 
-## Accountless Lightning L402 Payment
-
-JSON image edit requests can be quoted without an account or API key on supported deployments when you explicitly opt in to the quote flow:
-
-```bash
-curl -i https://api.nano-gpt.com/api/v1/images/edits \
-  -H "Content-Type: application/json" \
-  -H "x-x402: true" \
-  -d '{
-    "model": "gpt-image-2",
-    "prompt": "Remove the background",
-    "imageDataUrl": "data:image/png;base64,..."
-  }'
-```
-
-To request an accountless Lightning L402 quote, send the API request without `Authorization` or `x-api-key`, and include `x-x402: true`. NanoGPT will return `402 Payment Required` with the Lightning L402 payment option when available. This endpoint supports accountless Lightning L402 payments where listed by `GET /api/v1/x402/endpoints`, using only Lightning L402 when advertised. Multipart uploads require normal authentication before conversion. See [Accountless Lightning L402 API Payments](/api-reference/miscellaneous/x402) for the full flow.
-
-If you receive `401 missing_api_key` immediately, check that the initial quote request includes `x-x402: true`. Without that header, NanoGPT does not enter the accountless quote flow.
-
 ## Multipart Request
 
 Send `multipart/form-data` when uploading files.

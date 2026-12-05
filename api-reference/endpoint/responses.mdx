@@ -35,10 +35,6 @@ The `/v1/responses` API is an OpenAI Responses API-compatible endpoint for creat
 </Note>
 
 <Note>
-  **Accountless Lightning L402 payments**: Non-streaming `POST /api/v1/responses` requests can be quoted without an account or API key on supported deployments when the initial quote request includes `x-x402: true`. Streaming and background Responses have implementation coverage but are not part of the stable public accountless contract. This endpoint supports accountless Lightning L402 payments where listed by `GET /api/v1/x402/endpoints`, using only Lightning L402 when advertised. See [Accountless Lightning L402 API Payments](/api-reference/miscellaneous/x402) for the full flow.
-</Note>
-
-<Note>
   Provider selection is available for supported open-source models. `X-Provider` explicitly selects a provider for the request and is always billed pay-as-you-go at the selected provider's price, including provider-selection markup. For provider-selection-capable models, `model` may include routing preference suffixes such as `:fast` (alias for `:speed`) and `:cheap` (alias for `:price`). These are billed like explicit provider selection and follow the same conflict rules. For subscription users, sending `X-Provider` bypasses subscription coverage for that request; `X-Billing-Mode: paygo` is only needed when forcing pay-as-you-go without an explicit provider or when saved provider preferences should apply to subscription-included traffic. See [Provider Selection](/api-reference/miscellaneous/provider-selection), [Model Suffixes](/api-reference/miscellaneous/model-suffixes), and [Pay-As-You-Go Billing Override](/api-reference/miscellaneous/billing-override).
 </Note>
 
@@ -65,10 +61,6 @@ x-api-key: YOUR_API_KEY
 ```
 
 For API-key requests, you can optionally pass `x-team-id` to choose team context when team defaults are evaluated (for example, retention defaults).
-
-For supported accountless Lightning L402 requests, omit `Authorization` and `x-api-key`, and include `x-x402: true` to receive a payment quote. The advertised schemes, using only Lightning L402 when enabled, are listed by `GET /api/v1/x402/endpoints`.
-
-If you receive `401 missing_api_key` immediately, check that the initial quote request includes `x-x402: true`. Without that header, NanoGPT does not enter the accountless quote flow.
 
 ## Endpoints
 
@@ -571,7 +563,7 @@ On native OpenAI models, `context_management` asks OpenAI to compact the convers
 - Only the OpenAI account that produced a `compaction` item can read it. Keep the same API key and BYOK settings for the conversation; a mismatch returns `compaction_endpoint_mismatch` instead of dropping the item.
 - Compaction tokens are billed as OpenAI reports them in `usage`. Balance checks and holds assume the model's full output allowance, because the compaction pass is not limited by `max_output_tokens`.
 - Other models, and requests whose settings route them elsewhere (for example a provider pick, Context Memory, or a Zero Data Retention key), ignore `context_management`.
-- On OpenAI models, Batch rows and x402 payments return an error for `context_management`.
+- On OpenAI models, Batch rows return an error for `context_management`.
 
 ## Tools
 
@@ -1566,7 +1558,7 @@ Behavior notes:
 
 - Service tier availability is model- and provider-specific. The detailed model API is the programmatic source of truth; [model pages](https://nano-gpt.com/models) show the same support as badges.
 - Flex and Fast/Priority tiers are only applied when the routed provider supports them.
-- Header provider overrides (like `X-Provider`) and explicit provider selection are honored for pricing and x402 estimates.
+- Header provider overrides (like `X-Provider`) and explicit provider selection are honored for pricing.
 - Provider-native web search can force routing; tier pricing follows that routing.
 - If you explicitly force a provider that does not support service tiers, the requested tier may be ignored by the upstream provider, or routing and pricing may differ from the default route.
 

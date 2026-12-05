@@ -25,10 +25,6 @@ import ExampleModelHostNotice from '/snippets/example-model-host-notice.mdx';
 </Note>
 
 <Note>
-  **Accountless Lightning L402 payments**: Non-streaming `POST /api/v1/chat/completions` requests can be quoted without an account or API key on supported deployments when the initial quote request includes `x-x402: true`. Streaming chat has implementation coverage but is not part of the stable public accountless contract. This endpoint supports accountless Lightning L402 payments where listed by `GET /api/v1/x402/endpoints`, using only Lightning L402 when advertised. See [Accountless Lightning L402 API Payments](/api-reference/miscellaneous/x402) for the full flow.
-</Note>
-
-<Note>
   **Advisor extension:** Non-streaming pay-as-you-go API-key requests can include an `advisor` object so the executor model can consult one different model before returning its final answer. Use `mode: "auto"` to let the executor decide or `mode: "required"` to require a consultation attempt. Each completed model phase is billed separately. Advisor is a NanoGPT extension, not part of the standard OpenAI request schema. See [Advisor](/api-reference/miscellaneous/advisor).
 </Note>
 
@@ -1704,7 +1700,7 @@ Behavior notes:
 - When `service_tier` is `"flex"`, `"fast"`, or `"priority"`, NanoGPT prefers routing to providers that support the requested tier.
 - Service tier availability is model- and provider-specific. The detailed model API is the programmatic source of truth; [model pages](https://nano-gpt.com/models) show the same support as badges.
 - Not all providers support service tiers, so tiered requests may be routed differently than default requests.
-- Header provider overrides (like `X-Provider`) and explicit provider selection are honored for pricing and x402 estimates.
+- Header provider overrides (like `X-Provider`) and explicit provider selection are honored for pricing.
 - Provider-native web search can force routing; tier pricing follows that routing.
 - If you explicitly force a provider that does not support service tiers, the requested tier may be ignored by the upstream provider, or routing and pricing may differ from the default route.
 

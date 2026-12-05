@@ -8,7 +8,7 @@ description: "Discover and call NanoGPT data tools through one stable endpoint f
 
 NanoGPT exposes a unified Data API under `/api/v1/data`. It gives customers one discoverable entry point for web search, URL scraping, social data, and business enrichment.
 
-The Data API is a wrapper around the existing direct endpoints. It does not change the underlying response bodies, validation rules, billing, rate limits, async behavior, provider options, authentication, or x402 behavior unless noted here. Direct endpoints remain available for compatibility.
+The Data API is a wrapper around the existing direct endpoints. It does not change the underlying response bodies, validation rules, billing, rate limits, async behavior, provider options, or authentication unless noted here. Direct endpoints remain available for compatibility.
 
 ## Base URL
 
@@ -30,18 +30,9 @@ Use the same NanoGPT API key authentication as existing API routes:
 Authorization: Bearer YOUR_API_KEY
 ```
 
-The public accountless Lightning L402 contract is available on selected Data API paths. To request an accountless Lightning L402 quote, send the API request without `Authorization` or `x-api-key`, and include `x-x402: true`. NanoGPT will return `402 Payment Required` with the Lightning L402 payment option when available.
+An unauthenticated request returns `401 missing_api_key`.
 
-An unauthenticated request without `x-x402: true` is treated as a normal unauthenticated request and returns `401 missing_api_key`.
-
-Currently documented accountless Data API paths:
-
-- `POST /api/v1/data/web/search`
-- `POST /api/v1/data/url/scrape`
-
-Use `GET /api/v1/x402/endpoints` as the deployment source of truth, including Lightning L402 availability. See [Accountless Lightning L402 API Payments](/api-reference/miscellaneous/x402) for invoice creation and L402 replay. Direct legacy routes remain available, but accountless docs prefer the public v1 data paths.
-
-Some underlying endpoints may also support browser-session flows. The Data API forwards authentication and payment-related headers to the underlying route.
+Some underlying endpoints may also support browser-session flows. The Data API forwards authentication headers to the underlying route.
 
 ## Discovery
 
@@ -337,32 +328,6 @@ curl https://api.nano-gpt.com/api/v1/data/url/scrape \
   }'
 ```
 
-### Accountless x402 Data Request
-
-```bash
-curl -i https://api.nano-gpt.com/api/v1/data/web/search \
-  -H "Content-Type: application/json" \
-  -H "x-x402: true" \
-  -d '{
-    "query": "NanoGPT API data endpoints",
-    "provider": "linkup",
-    "depth": "standard",
-    "outputType": "searchResults"
-  }'
-```
-
-```bash
-curl -i https://api.nano-gpt.com/api/v1/data/url/scrape \
-  -H "Content-Type: application/json" \
-  -H "x-x402: true" \
-  -d '{
-    "urls": ["https://nano-gpt.com"],
-    "stealthMode": false
-  }'
-```
-
-Both examples return `402 Payment Required` with a `payment` object when accountless Lightning L402 is enabled and the request can be quoted. If you receive `401 missing_api_key` immediately, check that the initial quote request includes `x-x402: true`. Without that header, NanoGPT does not enter the accountless quote flow.
-
 ### Hunter Domain Search
 
 ```bash
@@ -412,4 +377,3 @@ curl -X POST "https://api.nano-gpt.com/api/v1/data/x/search?query=nanogpt" \
 - [Direct Web Search API](/api-reference/endpoint/web-search)
 - [Web Scraping](/api-reference/endpoint/scrape-urls)
 - [Data Extraction APIs](/api-reference/endpoint/data-extraction)
-- [Lightning L402 Payments](/api-reference/miscellaneous/x402)

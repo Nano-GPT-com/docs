@@ -99,7 +99,7 @@ No bytes arrive until the whole reply is finished, so allow a long client timeou
 
 On Chat Completions, exact mode returns a `400` with code `tee_exact_response_unsupported` for models it doesn't cover, requests that would use your own provider keys, Context Memory, web search, `reasoning.exclude`, PII redaction and more than one choice.
 
-The header has no effect on streaming requests, whose replies already match, on x402 payments or on the Responses, Messages and text completions endpoints. Those replies don't include the `X-NanoGPT-TEE-Response` header.
+The header has no effect on streaming requests, whose replies already match, or on the Responses, Messages and text completions endpoints. Those replies don't include the `X-NanoGPT-TEE-Response` header.
 
 ## Fetch a receipt
 

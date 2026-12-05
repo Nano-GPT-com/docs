@@ -24,7 +24,6 @@ Inline moderation is supported on authenticated API-key requests to:
 - NanoGPT image generation compatibility routes that flow through the canonical image handler
 - NanoGPT video generation requests that flow through the canonical video handler
 
-Accountless x402/exact-payment requests are not supported for inline moderation in this version.
 
 ## Enabling Inline Moderation
 
@@ -147,7 +146,7 @@ If the moderation provider is unavailable or returns malformed output:
 - NanoGPT does not dispatch generation.
 - NanoGPT does not charge generation.
 
-Inline moderation is currently supported only for authenticated API-key billing. Accountless x402/exact-payment requests return:
+Inline moderation is currently supported only for authenticated API-key billing. Other requests return:
 
 ```json
 {

@@ -109,7 +109,6 @@
           "api-reference/miscellaneous/webhooks",
           "api-reference/miscellaneous/error-handling",
           "api-reference/miscellaneous/inline-moderation",
-          "api-reference/miscellaneous/x402",
           "api-reference/miscellaneous/extended-thinking",
           "api-reference/miscellaneous/inline-reasoning-effort",
           "api-reference/miscellaneous/streaming-protocol",
@@ -239,6 +238,10 @@
     }
   },
   "redirects": [
+    {
+      "source": "/api-reference/miscellaneous/x402",
+      "destination": "/introduction"
+    },
     {
       "source": "/integrations/gemini-cli",
       "destination": "/integrations"

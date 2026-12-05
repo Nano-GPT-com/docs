@@ -272,7 +272,6 @@ Balance checks and API key spending limits don't count page reads your own key w
 ### When your keys are not used
 
 - **Zero Data Retention:** requests that require ZDR always read pages with NanoGPT's Linkup key under NanoGPT's ZDR agreement, never with your keys.
-- **x402 payments:** requests paid with x402 never use saved keys.
 - **Per chat request:** send `scraping: { "enabled": true, "byok": false }` to read pages with NanoGPT's keys for that request. On `/api/scrape-urls`, remove the key to stop using it.
 
 ### Teams

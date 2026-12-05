@@ -257,49 +257,6 @@ Some endpoints return `402 Payment Required` when payment is needed before the r
 
 This is the ordinary insufficient-balance response for authenticated requests.
 
-### Accountless Lightning L402 Payment Challenge
-
-Supported endpoints can also be called without `Authorization` or `x-api-key` when the client explicitly opts in to accountless Lightning L402 quote generation. To request an accountless Lightning L402 quote, send the API request without `Authorization` or `x-api-key`, and include `x-x402: true`. NanoGPT will return `402 Payment Required` with the Lightning L402 payment option when available and a stable top-level `payment` object plus legacy OpenAI-compatible error fields.
-
-If you receive `401 missing_api_key` immediately, check that the initial quote request includes `x-x402: true`. Without that header, NanoGPT does not enter the accountless quote flow.
-
-Detect accountless Lightning L402 by checking for the top-level `payment` object, not a single `error.code` value.
-
-```json
-{
-  "error": {
-    "type": "insufficient_quota",
-    "code": "insufficient_quota",
-    "message": "Payment required to complete this request."
-  },
-  "payment": {
-    "version": 1,
-    "paymentId": "pay_...",
-    "requestHash": "sha256:...",
-    "expiresAt": "2026-06-09T12:00:00.000Z",
-    "amountUsd": "0.0714",
-    "accepted": [
-      {
-        "scheme": "lightning-l402",
-        "protocolScheme": "lightning-l402",
-        "network": "bitcoin-lightning",
-        "amount": "9",
-        "amountFormatted": "9 sats",
-        "amountUsd": "0.0054",
-        "payTo": "/api/x402/lightning/pay_.../invoice",
-        "invoiceUrl": "https://api.nano-gpt.com/api/x402/lightning/pay_.../invoice"
-      }
-    ]
-  },
-  "x402Version": 1,
-  "accepts": []
-}
-```
-
-The historical `accepts` and `x402Version` fields may remain for compatibility. All x402 rails, including XNO/Nano, USDC on Base, and Solana, were removed on 2026-11-20. Lightning L402 is the only remaining accountless payment scheme. POST the option's `invoiceUrl` to obtain `invoice`, `paymentHash`, `l402Token`, and `expiresAt`; pay the BOLT11 invoice, then replay the original request with `Authorization: L402 <token>:<preimage>`. The quote contains no invoice or `WWW-Authenticate` challenge. L402 does not use `X-PAYMENT` or `completeUrl`. The `/x402` paths and `x-x402: true` header retain historical names. See [Accountless Lightning L402 API Payments](/api-reference/miscellaneous/x402).
-
-Feature-specific variants may include a structured error `code` such as `memory_balance_required` or `webSearch_balance_required`.
-
 ## Content Policy and Empty Responses
 
 - If a request is blocked by safety checks (`content_policy_violation`), the API will return a `400` error and is intended to avoid charging for the blocked generation request. If [Inline Moderation](/api-reference/miscellaneous/inline-moderation) blocked the request, the separate moderation preflight is still charged.

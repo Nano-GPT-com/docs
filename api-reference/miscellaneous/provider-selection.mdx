@@ -220,7 +220,7 @@ This can also exclude native text routes and requests using your own provider cr
 
 The minimum applies alongside provider restrictions and other routing constraints. If no route qualifies, the request fails rather than using a provider below the key's minimum. A stricter floor can reduce availability and change which provider serves a request.
 
-A key minimum is billed like a request-level quantization filter: text requests made with a key that has a minimum are billed pay-as-you-go with the usual provider-selection pricing, also with a subscription, and do not count toward included subscription usage. If your subscription has **Enable paid models on API** turned off, these requests are refused with `api_key_min_quantization_paygo`; turn that setting on, or remove the key's minimum to use your subscription. Per-request payments (x402 and L402) are not available with a key that has a minimum; these requests are paid from the account balance.
+A key minimum is billed like a request-level quantization filter: text requests made with a key that has a minimum are billed pay-as-you-go with the usual provider-selection pricing, also with a subscription, and do not count toward included subscription usage. If your subscription has **Enable paid models on API** turned off, these requests are refused with `api_key_min_quantization_paygo`; turn that setting on, or remove the key's minimum to use your subscription.
 
 Examples:
 
@@ -420,7 +420,6 @@ These can't be combined with two or more different models, and return `400`:
 | Combination | `error.code` |
 | --- | --- |
 | No API key | `models_requires_api_key` |
-| x402 payment | `models_x402_not_supported` |
 | Auto Model in the list | `models_auto_model_not_supported` |
 | A model preset (`presets/<name>`) in the list | `models_preset_not_supported` |
 | A TEE model in the list | `models_tee_not_supported` |
