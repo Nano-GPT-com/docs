@@ -1,0 +1,74 @@
+---
+title: Vercel AI SDK
+description: Using NanoGPT with the Vercel AI SDK through its OpenAI-compatible provider
+---
+
+import ExampleModelHostNotice from '/snippets/example-model-host-notice.mdx';
+
+<ExampleModelHostNotice />
+
+# Using the Vercel AI SDK with NanoGPT
+
+NanoGPT works with the [AI SDK](https://ai-sdk.dev) through the `@ai-sdk/openai-compatible` package. You only need a base URL and an API key; no NanoGPT-specific package is required.
+
+## Setup
+
+1. Get your API key from [nano-gpt.com/api](https://nano-gpt.com/api) and set it as a server-side environment variable:
+
+   ```bash
+   export NANOGPT_API_KEY='your-api-key-here'
+   ```
+
+2. Install the AI SDK and its OpenAI-compatible provider:
+
+   ```bash
+   npm install ai @ai-sdk/openai-compatible
+   ```
+
+## Create the provider
+
+```ts
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+
+const nanogpt = createOpenAICompatible({
+  name: 'nanogpt',
+  apiKey: process.env.NANOGPT_API_KEY,
+  baseURL: 'https://api.nano-gpt.com/api/v1',
+});
+```
+
+The `apiKey` setting sends your key as a Bearer token in the `Authorization` header.
+
+## Generate text
+
+```ts
+import { generateText } from 'ai';
+
+const { text } = await generateText({
+  model: nanogpt('{{example-text-model}}'),
+  prompt: 'Explain what an API gateway does in one sentence.',
+});
+
+console.log(text);
+```
+
+## Stream text
+
+```ts
+import { streamText } from 'ai';
+
+const result = streamText({
+  model: nanogpt('{{example-text-model}}'),
+  prompt: 'Count from 1 to 5, separated by spaces.',
+});
+
+for await (const textPart of result.textStream) {
+  process.stdout.write(textPart);
+}
+```
+
+## Models
+
+Pass any NanoGPT text model ID to the provider. [`GET /api/v1/models`](/api-reference/endpoint/models) lists the current IDs, and `?detailed=true` adds each model's context length and capabilities. Tool calling, image input and reasoning depend on the model you select.
+
+These examples were checked with `ai` 7.1.1 and `@ai-sdk/openai-compatible` 3.0.100. The SDK calls [`/api/v1/chat/completions`](/api-reference/endpoint/chat-completion).

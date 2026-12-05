@@ -159,6 +159,7 @@
           "integrations/fluent",
           "integrations/mcp",
           "integrations/n8n",
+          "integrations/vercel-ai-sdk",
           "integrations/sillytavern",
           "integrations/agnai",
           "integrations/chub",
