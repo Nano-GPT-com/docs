@@ -17,7 +17,7 @@ Want to clone a custom voice from a reference audio clip? See [Voice Cloning](/a
 - **Elevenlabs-Turbo-V2.5**: Premium quality with style controls ($0.102/1k chars)
 - **tts-1**: OpenAI standard quality ($0.0255/1k chars)
 - **tts-1-hd**: OpenAI high definition ($0.051/1k chars)
-- **gpt-4o-mini-tts**: Ultra-low cost ($0.01326/1k chars)
+- **gpt-4o-mini-tts**: Low-cost OpenAI model ($0.01326/1k chars)
 - **MiniMax Speech models**: Supports cloned voices via custom voice IDs (see [Voice Cloning](/api-reference/endpoint/voice-cloning))
 - **Qwen-3-TTS-1.7B**: Supports cloned voices via speaker embeddings (see [Voice Cloning](/api-reference/endpoint/voice-cloning))
 - **google/gemini-3.8-flash-tts** ($0.05/1k spoken chars) and **google/gemini-3.8-flash-lite-tts** ($0.03/1k spoken chars): Gemini 3.8 speech with 30 voices and unbilled `instructions`; Flash also supports two-speaker dialogue
@@ -379,7 +379,7 @@ text_to_speech(
     response_format="flac"
 )
 
-# Ultra-low cost option
+# Low-cost OpenAI model
 text_to_speech(
     text="This is a cost-effective option.",
     model="gpt-4o-mini-tts",
@@ -412,7 +412,7 @@ curl -X POST https://api.nano-gpt.com/api/tts \
     "response_format": "wav"
   }'
 
-# Ultra-low cost
+# Low-cost OpenAI model
 curl -X POST https://api.nano-gpt.com/api/tts \
   -H "x-api-key: YOUR_API_KEY" \
   -H "Content-Type: application/json" \
