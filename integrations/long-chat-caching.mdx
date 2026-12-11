@@ -23,7 +23,7 @@ For 100,000 input tokens and 1,000 output tokens:
 - No cache hit: `100,000 × $0.33 / 1,000,000 + 1,000 × $1.32 / 1,000,000 = $0.03432`.
 - With 95,000 input tokens actually read from cache: `5,000 × $0.33 / 1,000,000 + 95,000 × $0.011 / 1,000,000 + 1,000 × $1.32 / 1,000,000 = $0.004015`.
 
-The second request costs about 88% less in this example. That assumes the stated hit; the first request with a new prefix has no existing cache to read. Check current rates in the [live catalog](https://nano-gpt.com/api/v1/models?detailed=true). Its prompt and completion prices are per million tokens; `cacheReadInputPer1kTokens` is per thousand.
+The second request costs about 88% less in this example. That assumes the stated hit; the first request with a new prefix has no existing cache to read. Check current rates in the [live catalog](https://api.nano-gpt.com/api/v1/models?detailed=true). Its prompt and completion prices are per million tokens; `cacheReadInputPer1kTokens` is per thousand.
 
 ## Check the hit, not just the setting
 

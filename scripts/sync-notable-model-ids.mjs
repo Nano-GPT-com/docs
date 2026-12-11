@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import https from 'node:https';
 import path from 'node:path';
 
-const MODELS_URL = 'https://nano-gpt.com/api/v1/models';
+const MODELS_URL = 'https://api.nano-gpt.com/api/v1/models';
 const DOCS_CONFIG_PATH = 'docs.json';
 const MODELS_DOC_PATH = path.join('api-reference', 'endpoint', 'models.mdx');
 const START_MARKER = '{/* AUTO-GENERATED: notable-model-ids:start */}';

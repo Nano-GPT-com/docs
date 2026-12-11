@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import https from 'node:https';
 
-const MODELS_URL = 'https://nano-gpt.com/api/v1/models';
+const MODELS_URL = 'https://api.nano-gpt.com/api/v1/models';
 
 // Scope this guardrail to public text-model docs where IDs must match /api/v1/models.
 const DOC_FILES = [

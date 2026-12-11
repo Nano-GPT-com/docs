@@ -38,7 +38,7 @@ Change it for your account under **Settings > Privacy & analytics**, or for one 
 The request header wins over your account setting, and your account setting wins over the default.
 
 ```bash
-curl https://nano-gpt.com/api/v1/chat/completions \
+curl https://api.nano-gpt.com/api/v1/chat/completions \
   -H "Authorization: Bearer $NANOGPT_API_KEY" \
   -H "Content-Type: application/json" \
   -H "x-nanogpt-api-key-masking: off" \

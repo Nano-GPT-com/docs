@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 const modelId = 'openai/gpt-6.1-sol';
 const validator = new URL('./validate-example-text-model.mjs', import.meta.url);
 
-function runFixture({ cacheRead = 0.1, clientHost = 'https://nano-gpt.com', openApiHost = 'https://nano-gpt.com', mintlifyHost = 'https://nano-gpt.com', clientModel = '{{example-text-model}}', embeddedHostNotice = false, mediaHost = 'https://api.nano-gpt.com', omitMediaServer = false, mediaOperationHost, rootHost = 'https://api.nano-gpt.com', mediaOverrides = {} } = {}) {
+function runFixture({ cacheRead = 0.1, clientHost = 'https://api.nano-gpt.com', openApiHost = 'https://api.nano-gpt.com', mintlifyHost = 'https://api.nano-gpt.com', clientModel = '{{example-text-model}}', embeddedHostNotice = false, mediaHost = 'https://api.nano-gpt.com', omitMediaServer = false, mediaOperationHost, rootHost = 'https://api.nano-gpt.com', mediaOverrides = {} } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'nanogpt-doc-model-guard-'));
   try {
     mkdirSync(join(directory, 'api-reference'));
@@ -47,7 +47,7 @@ https.get = (url, options, callback) => {
     response.setEncoding = () => {};
     response.resume = () => {};
     callback(response);
-    const data = new URL(url).hostname === 'nano-gpt.com'
+    const data = new URL(url).hostname === 'api.nano-gpt.com'
       ? [{ id: '${modelId}', pricing: { prompt: 2, completion: 10, cacheReadInputPer1kTokens: 0.0001, cacheWriteInputPer1kTokens: 0.0025 } }]
       : [{ id: 'openai/gpt-5.6-sol' }];
     response.emit('data', JSON.stringify({ data }));
@@ -80,13 +80,13 @@ test('rejects missing copied client prices', () => {
 });
 
 test('rejects a client host that has not received the recommended model', () => {
-  const result = runFixture({ clientHost: 'https://api.nano-gpt.com' });
+  const result = runFixture({ clientHost: 'https://nano-gpt.com' });
   assert.equal(result.status, 1);
-  assert.match(result.output, /direct API host, which does not list/);
+  assert.match(result.output, /configures https:\/\/nano-gpt\.com, which does not list/);
 });
 
 test('rejects an OpenAPI text host that has not received the recommended model', () => {
-  const result = runFixture({ openApiHost: 'https://api.nano-gpt.com' });
+  const result = runFixture({ openApiHost: 'https://nano-gpt.com' });
   assert.equal(result.status, 1);
   assert.match(result.output, /unavailable on the OpenAPI text host/);
 });
@@ -98,7 +98,7 @@ test('rejects a copied client model absent from the live catalog', () => {
 });
 
 test('rejects a Mintlify playground host that has not received the recommended model', () => {
-  const result = runFixture({ mintlifyHost: 'https://api.nano-gpt.com' });
+  const result = runFixture({ mintlifyHost: 'https://nano-gpt.com' });
   assert.equal(result.status, 1);
   assert.match(result.output, /unavailable on the Mintlify API host/);
 });

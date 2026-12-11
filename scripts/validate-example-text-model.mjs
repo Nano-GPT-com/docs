@@ -3,7 +3,7 @@
 import fs from 'node:fs/promises';
 import https from 'node:https';
 
-const MODELS_URL = 'https://nano-gpt.com/api/v1/models?detailed=true';
+const MODELS_URL = 'https://api.nano-gpt.com/api/v1/models?detailed=true';
 const DOCS_CONFIG_PATH = 'docs.json';
 const OPENAPI_PATH = 'api-reference/openapi.json';
 const MODEL_VARIABLE = 'example-text-model';
@@ -84,7 +84,8 @@ async function main() {
     return [`OpenAPI text host for ${path}`, new URL(servers[0].url).origin];
   });
   if (config.api?.baseUrl) exampleHosts.push(['Mintlify API host', new URL(config.api.baseUrl).origin]);
-  const checkedHosts = new Set([new URL(MODELS_URL).origin]);
+  const primaryOrigin = new URL(MODELS_URL).origin;
+  const checkedHosts = new Set([primaryOrigin]);
   for (const [label, exampleHost] of exampleHosts) {
     if (checkedHosts.has(exampleHost)) continue;
     const hostCatalog = await fetchJson(`${exampleHost}/api/v1/models`);
@@ -113,7 +114,7 @@ async function main() {
 
   const staleFiles = [];
   const hardCodedCanonicalFiles = [];
-  let directHostIds;
+  const secondaryHostIds = new Map();
   for (const filePath of await listMdxFiles()) {
     const content = await fs.readFile(filePath, 'utf8');
     if (HAND_WRITTEN_MODEL_COUNT.test(content)) {
@@ -130,13 +131,22 @@ async function main() {
     if ((content.includes('{exampleTextModel}') || content.includes('{exampleTextModelName}')) && !content.includes(SHARED_IMPORT)) {
       throw new Error(`${filePath} uses the shared example model without importing it`);
     }
-    if (content.includes(EXPECTED_PLACEHOLDER) && codeBlocks.some((match) => match[1].includes('https://api.nano-gpt.com'))) {
-      if (!directHostIds) {
-        const directCatalog = await fetchJson('https://api.nano-gpt.com/api/v1/models');
-        directHostIds = new Set((directCatalog?.data || []).map((entry) => entry.id));
+    if (content.includes(EXPECTED_PLACEHOLDER)) {
+      const configuredHosts = new Set();
+      for (const match of codeBlocks) {
+        for (const hostMatch of match[1].matchAll(/https:\/\/(?:api\.)?nano-gpt\.com(?=\/api\/(?:v1(?:legacy|thinking)?|subscription|paid|personalized|talk-to-gpt)\b)/g)) {
+          configuredHosts.add(hostMatch[0]);
+        }
       }
-      if (!directHostIds.has(exampleModel)) {
-        throw new Error(`${filePath} configures the direct API host, which does not list ${exampleModel}`);
+      for (const host of configuredHosts) {
+        if (host === primaryOrigin) continue;
+        if (!secondaryHostIds.has(host)) {
+          const hostCatalog = await fetchJson(`${host}/api/v1/models`);
+          secondaryHostIds.set(host, new Set((hostCatalog?.data || []).map((entry) => entry.id)));
+        }
+        if (!secondaryHostIds.get(host).has(exampleModel)) {
+          throw new Error(`${filePath} configures ${host}, which does not list ${exampleModel}`);
+        }
       }
     }
   }
