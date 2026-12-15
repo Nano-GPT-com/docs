@@ -101,9 +101,10 @@ The general chat default and the examples on this site remain GPT-6.1 Sol.
 
 ### DeepSeek Flash Latest
 
-`deepseek/deepseek-v4-flash-latest` follows the current recommended Flash snapshot,
-DeepSeek V4.1 Flash 1017. Append `:thinking` to enable reasoning by default; the
-base alias defaults to non-thinking. Both remain included in subscriptions.
+`deepseek/deepseek-v4-flash-latest` and `deepseek-v4-flash-latest` currently select
+DeepSeek V4.1 Flash 1214. Reasoning is off by default. Append `:thinking` or
+`-thinking` to either alias to enable it. All six forms count toward your
+subscription at 1x, including during peak hours.
 
 The current snapshot accepts text and images, with a shared 1,048,576-token context
 window and up to 393,216 output tokens within the remaining context. JSON object
@@ -112,14 +113,18 @@ data retention is also available on eligible routes. Output limits and supported
 levels depend on the selected route, so the model-wide maximum is not available
 on every provider.
 
-Auto prices follow the current eligible routes and can differ from the snapshot's
-peak/off-peak schedule. Read `pricing` and `effective_pricing` in
+Auto costs $0.15 per million input tokens, $0.60 per million output tokens, and
+$0.003 per million cached input tokens off-peak. From 01:00 to 04:00 and 06:00 to
+10:00 UTC Monday through Friday, those rates rise to $0.30, $1.20, and $0.006.
+Read `pricing` and `effective_pricing` in
 `/api/v1/models?detailed=true` for the current Auto tariff, or the model's
 [provider pricing](https://api.nano-gpt.com/api/models/deepseek%2Fdeepseek-v4-flash-latest/providers)
 for Auto prices by privacy mode and provider-specific prices. Selecting a provider
 can change the price, including any applicable schedule and provider-selection markup.
-For a fixed checkpoint and the older price/capability contract, select
-`deepseek/deepseek-v4-flash-0731` explicitly instead of the moving alias.
+To keep using the previous checkpoint, select `deepseek/deepseek-v4.1-flash-1017`
+or its `:thinking` variant. API keys restricted to 1017 need the corresponding
+1214 model on their allowlist to use Flash Latest. The July checkpoint remains
+available as `deepseek/deepseek-v4-flash-0731`.
 
 ### Kimi Latest and K3.1 Pro
 
