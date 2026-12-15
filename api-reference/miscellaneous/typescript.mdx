@@ -40,7 +40,7 @@ For anything else, call the HTTP API directly. See the [API reference](/api-refe
 
 ## Sign in with NanoGPT
 
-Users sign in to NanoGPT and approve your app. They can set a spending limit and disconnect at any time. NanoGPT bills requests to the user's default billing account (personal or team) and may ask for approval again for unverified or dynamically registered apps.
+Users sign in to NanoGPT and approve your app. They can set a spending limit and disconnect at any time. NanoGPT bills requests to the user's default billing account (personal or team), shows the approval page on every sign-in for unverified apps, and may ask again for any app.
 
 Use your registered client ID and exact redirect URI. For dynamic registration, import `registerApp` from `@nanogpt/sdk` and save the `clientId` returned by `await registerApp({ clientName: 'My app', redirectUris: [redirectUri] })` for reuse.
 

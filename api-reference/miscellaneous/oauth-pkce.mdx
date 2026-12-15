@@ -605,6 +605,7 @@ Parameters:
 Behavior:
 
 - Returns an empty HTTP `200` with `Cache-Control: no-store` when the token is revoked, already inactive, or not revocable (so callers do not learn about other tokens).
+- Returns `400` (`invalid_request`) if `token` is missing or the body is invalid, `413` if the body is too large, `429` when rate-limited, and `503` with `Retry-After` if the service is temporarily unavailable.
 - Cookies play no part in revocation; the request authenticates with the token itself.
 - The [TypeScript SDK](/api-reference/miscellaneous/typescript) (`signOut`) and [Python SDK](/api-reference/miscellaneous/python) (`sign_out` / `asign_out`) call this endpoint directly.
 
