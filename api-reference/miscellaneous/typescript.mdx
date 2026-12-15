@@ -34,8 +34,59 @@ console.log(completion.choices[0]?.message?.content);
 | Embeddings | `embeddings.create` |
 | Models | `models.list` |
 | Account | `account.currentApiKey`, `account.usage`, `account.requestBilling`, `account.checkBalance`, `account.createDeposit`, `account.getDepositStatus` |
+| Sign in with NanoGPT | `registerApp`, `createSignIn`, `finishSignIn`, `signOut`, `needsTopUp`, `isOutOfBalance`, `topUpUrl`, `NanoGPTSignInError` |
 
 For anything else, call the HTTP API directly. See the [API reference](/api-reference/introduction).
+
+## Sign in with NanoGPT
+
+Users sign in to NanoGPT and approve your app. They can set a spending limit and disconnect at any time. NanoGPT bills requests to the user's default billing account (personal or team) and may ask for approval again for unverified or dynamically registered apps.
+
+Use your registered client ID and exact redirect URI. For dynamic registration, import `registerApp` from `@nanogpt/sdk` and save the `clientId` returned by `await registerApp({ clientName: 'My app', redirectUris: [redirectUri] })` for reuse.
+
+```typescript
+import { createSignIn, finishSignIn, NanoGPT, signOut } from '@nanogpt/sdk';
+
+const clientId = 'YOUR_CLIENT_ID';
+const redirectUri = 'https://app.example/oauth/callback';
+
+export async function startSignIn() {
+  const { url, state, codeVerifier } = await createSignIn({ clientId, redirectUri });
+  return { url, pending: { state, codeVerifier } };
+}
+
+export async function handleCallback(
+  callbackUrl: string,
+  pending: { state: string; codeVerifier: string },
+) {
+  const { state, codeVerifier } = pending;
+  const { apiKey } = await finishSignIn({
+    clientId, redirectUri, callbackUrl, state, codeVerifier,
+  });
+  const client = new NanoGPT({ apiKey });
+  return { client, apiKey };
+}
+
+export async function disconnect(apiKey: string) {
+  await signOut({ apiKey, clientId });
+}
+```
+
+Run these helpers on your server. Keep the verifier and API key private.
+
+1. Run `const { url, pending } = await startSignIn()`, store `pending` in the user's session and redirect the browser to `url`.
+2. Run `const { client, apiKey } = await handleCallback(callbackUrl, pending)` with the full callback URL and saved session data. The SDK verifies the state and exchanges the code for an app-specific key. Clear the matching pending login and rotate the session ID before storing `apiKey`.
+3. On disconnect, call `await disconnect(apiKey)` to revoke the key, then delete your stored copy.
+
+### When the balance is low
+
+Import `needsTopUp`, `isOutOfBalance` and `topUpUrl` from `@nanogpt/sdk`. Sign-in requests `api.use balance.read` by default. After sign-in, `await needsTopUp({ apiKey })` can flag an empty balance. Even a positive balance may be too low for a request, so check `isOutOfBalance(error)` when an API call fails.
+
+If either check returns true, offer a checkout link with `topUpUrl({ clientId, returnTo: 'https://app.example/workspace' })`. The return URL must share an origin with a registered redirect URI. Check the balance again when the user returns, since they can return without paying.
+
+The SDK throws `NanoGPTSignInError` for OAuth errors and failed `needsTopUp` checks. For balance details, use `await client.account.checkBalance()`, which throws `NanoGPTError` on HTTP errors. Treat a failed check as an unknown balance.
+
+See [Sign in with NanoGPT (OAuth PKCE)](/api-reference/miscellaneous/oauth-pkce) and the [SDK overview](https://nano-gpt.com/developer/sdk).
 
 ## Streaming and errors
 

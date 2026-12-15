@@ -27,6 +27,53 @@ print(completion.choices[0].message.content)
 
 Responses support typed attributes and dictionary access. Unknown response fields remain available by key.
 
+## Sign in with NanoGPT
+
+Users sign in to NanoGPT and approve your app. They can set a spending limit and disconnect at any time. NanoGPT bills requests to the user's default billing account (personal or team) and may ask for approval again for unverified or dynamically registered apps.
+
+Use your registered client ID and exact redirect URI. For dynamic registration, import `register_app` from `nanogpt` and save `register_app("My app", [redirect_uri]).client_id` for reuse.
+
+```python
+from nanogpt import NanoGPT, create_sign_in, finish_sign_in, sign_out
+
+client_id = "YOUR_CLIENT_ID"
+redirect_uri = "https://app.example/oauth/callback"
+
+
+def start_sign_in():
+    pending = create_sign_in(client_id, redirect_uri)
+    return pending.url, (pending.state, pending.code_verifier)
+
+
+def handle_callback(callback_url, pending):
+    state, code_verifier = pending
+    result = finish_sign_in(client_id, redirect_uri, callback_url, state, code_verifier)
+    client = NanoGPT(api_key=result.api_key)
+    return client, result.api_key
+
+
+def disconnect(api_key):
+    sign_out(api_key, client_id)
+```
+
+Run these helpers on your server. Keep the verifier and API key private.
+
+1. Run `url, pending = start_sign_in()`, store `pending` in the user's session and redirect the browser to `url`.
+2. Run `client, api_key = handle_callback(callback_url, pending)` with the full callback URL and saved session data. The SDK verifies the state and exchanges the code for an app-specific key. Clear the matching pending login and rotate the session ID before storing `api_key`.
+3. On disconnect, call `disconnect(api_key)` to revoke the key, then delete your stored copy.
+
+Async apps can await `aregister_app`, `afinish_sign_in`, `aneeds_top_up` and `asign_out`. The other helpers are synchronous.
+
+### When the balance is low
+
+Import `needs_top_up`, `is_out_of_balance` and `top_up_url` from `nanogpt`. Sign-in requests `api.use balance.read` by default. After sign-in, `needs_top_up(api_key)` can flag an empty balance. Even a positive balance may be too low for a request, so check `is_out_of_balance(error)` when an API call fails.
+
+If either check returns true, offer a checkout link with `top_up_url(client_id, return_to="https://app.example/workspace")`. The return URL must share an origin with a registered redirect URI. Check the balance again when the user returns, since they can return without paying.
+
+The SDK raises `NanoGPTSignInError` for OAuth errors and failed `needs_top_up` checks. For balance details, use `client.check_balance()`, which raises `NanoGPTError` on HTTP errors. Treat a failed check as an unknown balance.
+
+See [Sign in with NanoGPT (OAuth PKCE)](/api-reference/miscellaneous/oauth-pkce) and the [SDK overview](https://nano-gpt.com/developer/sdk).
+
 ## Streaming
 
 Use the `stream_` helpers for streaming; regular methods return one JSON response.
@@ -76,8 +123,8 @@ The SDK retries eligible 429 and server failures with backoff. Interrupted bodie
 
 ## What it covers
 
-The SDK supports Chat Completions, Responses, Anthropic Messages, embeddings, model listing, usage, account helpers and the file-backed [Batch API](/api-reference/endpoint/batches). It includes file upload, batch quoting and creation, polling, results and cancellation. The separate Anthropic Message Batches API uses Anthropic's official SDK.
+The SDK supports Chat Completions, Responses, Anthropic Messages, embeddings, model listing, usage, account helpers, Sign in with NanoGPT and the file-backed [Batch API](/api-reference/endpoint/batches). It includes file upload, batch quoting and creation, polling, results and cancellation. The separate Anthropic Message Batches API uses Anthropic's official SDK.
 
-The default host is `https://api.nano-gpt.com`. Set `base_url` to use another host. For method details and Batch examples, see the [SDK README on PyPI](https://pypi.org/project/nanogpt-python/0.2.0/#description). For other endpoints, use the [HTTP API](/api-reference/introduction).
+The default host is `https://api.nano-gpt.com`. Set `base_url` to use another host. For method details and Batch examples, see the [SDK README on PyPI](https://pypi.org/project/nanogpt-python/#description). For other endpoints, use the [HTTP API](/api-reference/introduction).
 
 For an OpenAI SDK integration, use `base_url="https://api.nano-gpt.com/api/v1"` with the official OpenAI client instead.
