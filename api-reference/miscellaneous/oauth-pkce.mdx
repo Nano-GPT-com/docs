@@ -53,6 +53,8 @@ Example response:
   "issuer": "https://nano-gpt.com",
   "authorization_endpoint": "https://nano-gpt.com/oauth/authorize",
   "token_endpoint": "https://nano-gpt.com/oauth/token",
+  "revocation_endpoint": "https://nano-gpt.com/oauth/revoke",
+  "revocation_endpoint_auth_methods_supported": ["none"],
   "registration_endpoint": "https://nano-gpt.com/oauth/register",
   "response_types_supported": ["code"],
   "grant_types_supported": ["authorization_code"],
@@ -584,12 +586,33 @@ Browser/web OAuth keys are tied to origins derived from the redirect URI when ap
 
 ## Revocation
 
-NanoGPT does not expose an OAuth revocation endpoint in this MVP.
+NanoGPT supports RFC 7009 token revocation for OAuth-issued API keys:
 
-Users revoke access by deleting, disabling, expiring, or limiting the generated API key in NanoGPT settings.
+```http
+POST /oauth/revoke HTTP/1.1
+Host: nano-gpt.com
+Content-Type: application/x-www-form-urlencoded
+
+token=sk-nano-...&token_type_hint=access_token&client_id=ngpt_...
+```
+
+Parameters:
+
+- `token` (required): the OAuth-issued API key to revoke.
+- `client_id` (optional): if provided, NanoGPT checks that the token was issued to that client and returns `400` (`unauthorized_client`) on a mismatch.
+- `token_type_hint` (optional): lookup hint such as `access_token`.
+
+Behavior:
+
+- Returns an empty HTTP `200` with `Cache-Control: no-store` when the token is revoked, already inactive, or not revocable (so callers do not learn about other tokens).
+- Cookies play no part in revocation; the request authenticates with the token itself.
+- The [TypeScript SDK](/api-reference/miscellaneous/typescript) (`signOut`) and [Python SDK](/api-reference/miscellaneous/python) (`sign_out` / `asign_out`) call this endpoint directly.
+
+Users can also revoke access at any time by deleting, disabling, expiring, or limiting the generated API key in NanoGPT settings.
 
 Client behavior:
 
+- When a user signs out of your app, call `POST /oauth/revoke` and discard the stored key.
 - If a stored key starts returning `401`, discard it.
 - Ask the user to sign in again.
 - Do not keep retrying a revoked key.
@@ -614,6 +637,7 @@ Common errors:
 | `/oauth/authorize` | `unsupported_response_type` | `response_type` is not `code` | Use authorization-code flow |
 | `/oauth/authorize` | `invalid_scope` | Scope is missing, unknown, or lacks `api.use` | Request `api.use models.read` |
 | `/oauth/token` | `invalid_grant` | Code is expired, already used, wrong client, wrong redirect URI, or PKCE failed | Restart OAuth |
+| `/oauth/revoke` | `unauthorized_client` | `client_id` does not match the client that received the token | Pass the matching `client_id` or omit it |
 | `/api/v1/auth/keys` | `invalid_grant` | Code is invalid for this endpoint, expired, already used, or PKCE failed | Restart OAuth |
 | `/api/v1/auth/keys/code` | `invalid_request` | Source key or requested key policy is not eligible | Use an unrestricted user-created API key or normal OAuth |
 | API endpoints | `missing_api_key` | No bearer credential was sent | Ask user to sign in |
