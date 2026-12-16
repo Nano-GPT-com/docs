@@ -613,7 +613,8 @@ Users can also revoke access at any time by deleting, disabling, expiring, or li
 
 Client behavior:
 
-- When a user signs out of your app, call `POST /oauth/revoke` and discard the stored key.
+- For an ordinary sign-out, end the local session. Other sessions for the same user and app may share the key.
+- When the user chooses to disconnect NanoGPT, call `POST /oauth/revoke` with the key and your `client_id`. After a successful response, delete your stored copy.
 - If a stored key starts returning `401`, discard it.
 - Ask the user to sign in again.
 - Do not keep retrying a revoked key.
@@ -638,7 +639,7 @@ Common errors:
 | `/oauth/authorize` | `unsupported_response_type` | `response_type` is not `code` | Use authorization-code flow |
 | `/oauth/authorize` | `invalid_scope` | Scope is missing, unknown, or lacks `api.use` | Request `api.use models.read` |
 | `/oauth/token` | `invalid_grant` | Code is expired, already used, wrong client, wrong redirect URI, or PKCE failed | Restart OAuth |
-| `/oauth/revoke` | `unauthorized_client` | `client_id` does not match the client that received the token | Pass the matching `client_id` or omit it |
+| `/oauth/revoke` | `unauthorized_client` | `client_id` does not match the client that received the token | Stop and verify that the stored key and `client_id` belong to the intended app before retrying with the matching `client_id` |
 | `/api/v1/auth/keys` | `invalid_grant` | Code is invalid for this endpoint, expired, already used, or PKCE failed | Restart OAuth |
 | `/api/v1/auth/keys/code` | `invalid_request` | Source key or requested key policy is not eligible | Use an unrestricted user-created API key or normal OAuth |
 | API endpoints | `missing_api_key` | No bearer credential was sent | Ask user to sign in |
