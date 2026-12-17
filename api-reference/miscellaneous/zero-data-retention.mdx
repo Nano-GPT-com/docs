@@ -18,7 +18,9 @@ For a sensitive workload, use a dedicated API key. That way, every text request 
 
 ### Account default
 
-Open [Settings → Privacy & analytics](https://nano-gpt.com/settings#zdr-routing). Under **Zero Data Retention routing**, choose **ZDR only**. This applies to web chat and new API keys. The **Zero retention** switches on the same page control individual features separately.
+Open [Settings → Privacy & analytics](https://nano-gpt.com/settings#zdr-routing). Under **Zero Data Retention routing**, choose **ZDR only**. This applies to web chat and API keys you create from scratch. The **Zero retention** switches on the same page control individual features separately.
+
+**Duplicating a key copies its explicit setting.** If you duplicate an **Anonymized** key, the copy stays **Anonymized** even when the account is set to **ZDR only**. Set the copy to **ZDR only** before using it for sensitive requests. If the original key is **Unset**, the copy gets **ZDR only** when the account is set to **ZDR only**, and **Anonymized** otherwise.
 
 **Check existing keys.** A key set to **Anonymized** keeps that setting even after you enable ZDR on the account. Review the keys listed below the control and set them to **ZDR only** if needed. Older keys marked **Unset** follow the account setting.
 

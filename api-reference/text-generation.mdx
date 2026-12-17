@@ -277,7 +277,7 @@ For eligible automatic routes, `caching: true` prefers cache-capable providers a
 }
 ```
 
-Top-level `stickyProvider` is accepted as a camelCase alias for `stickyprovider`. The nested `prompt_caching.stickyProvider` option controls the same strict behavior; an explicit top-level value wins. Strict mode disables automatic fallback, so a provider failure can return an error instead of switching providers.
+Top-level `stickyProvider` is accepted as a camelCase alias for `stickyprovider`. The nested `prompt_caching.stickyProvider` option controls the same strict behavior. An explicit top-level value wins. Strict mode restricts failover to preserve prompt-cache consistency.
 
 Equivalent model suffix:
 
@@ -299,7 +299,7 @@ The `prompt_caching` / `promptCaching` helper accepts these options:
 | `enabled` | boolean | - | Enable prompt caching |
 | `ttl` | string | `"5m"` | Cache time-to-live: `"5m"` or `"1h"` |
 | `cut_after_message_index` / `cutAfterMessageIndex` | integer | - | Zero-based index; cache all messages up to and including this index |
-| `stickyProvider` | boolean | `false` | When `true`, disable automatic failover to preserve explicit prompt-cache consistency. Returns 503 error instead of switching services. |
+| `stickyProvider` | boolean | `false` | When `true`, restricts failover to preserve prompt-cache consistency. |
 
 #### Explicit `cache_control` markers
 
@@ -414,7 +414,7 @@ If cache consistency is more important than availability for your use case, you 
 
 **Behavior:**
 - With **`stickyProvider: false` (default)**, NanoGPT can retry on an eligible backup service if the primary service fails. The backup may need to rebuild the cache, so you may pay full price for that request.
-- With **`stickyProvider: true`**, NanoGPT returns a 503 error if the primary service fails. You may still be able to use the cache after recovery if it hasn't expired. Strict mode doesn't extend its TTL.
+- With **`stickyProvider: true`**, NanoGPT can still recover from some primary service failures. If preserving prompt-cache consistency blocks failover, NanoGPT returns HTTP 503. You may still be able to use the cache after recovery if it hasn't expired. Strict mode doesn't extend its TTL.
 
 **When to use `stickyProvider: true`:**
 - You have very large cached contexts where cache misses are expensive
