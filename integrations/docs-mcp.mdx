@@ -1,0 +1,45 @@
+---
+title: 'Docs MCP server'
+description: 'Search NanoGPT documentation from Cursor, Claude Code, and other MCP clients.'
+---
+
+Connect your assistant to `https://docs.nano-gpt.com/mcp` to look up API parameters, examples, and guides. This hosted Model Context Protocol (MCP) server requires no API key or sign-in. To run models, see the separate [NanoGPT MCP integration](/integrations/mcp).
+
+## Cursor
+
+Create `.cursor/mcp.json` in your project or use `~/.cursor/mcp.json` for all projects. If the file already exists, add `nanogpt-docs` under the existing `mcpServers` entry.
+
+```json
+{
+  "mcpServers": {
+    "nanogpt-docs": {
+      "url": "https://docs.nano-gpt.com/mcp"
+    }
+  }
+}
+```
+
+## Claude Code
+
+Run this command in your project directory, then use `/mcp` in Claude Code to check the connection.
+
+```bash
+claude mcp add --transport http nanogpt-docs https://docs.nano-gpt.com/mcp
+```
+
+## Other MCP clients
+
+Add a remote server named `nanogpt-docs`, select **Streamable HTTP**, and enter `https://docs.nano-gpt.com/mcp`. Leave authentication headers empty.
+
+## Read-only access
+
+For a read-only policy, allow only these two tools.
+
+- `search_nano_gpt_api_documentation` searches the public docs and returns excerpts and links.
+- `query_docs_filesystem_nano_gpt_api_documentation` reads pages and OpenAPI specs in a virtual docs filesystem. It has no access to your local files.
+
+Mintlify also exposes `submit_feedback`, which sends feedback to Mintlify analytics. Disable it for read-only access.
+
+## Test the connection
+
+Ask your assistant to “Use nanogpt-docs to find the authentication guide and link to it.” The results should include [Authentication](/authentication).
