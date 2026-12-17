@@ -122,6 +122,7 @@
           "api-reference/miscellaneous/pricing",
           "api-reference/miscellaneous/billing-override",
           "api-reference/miscellaneous/provider-selection",
+          "api-reference/miscellaneous/zero-data-retention",
           "api-reference/miscellaneous/distillation-policy",
           "api-reference/miscellaneous/model-suffixes",
           "api-reference/miscellaneous/model-presets",

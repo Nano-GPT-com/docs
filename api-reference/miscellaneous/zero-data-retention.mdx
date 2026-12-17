@@ -1,0 +1,70 @@
+---
+title: "Zero Data Retention (ZDR)"
+description: "Require zero-retention routes for text generation, check a model's providers, and resolve ZDR errors."
+---
+
+**ZDR only** limits text generation to routes where the provider says it won't retain your prompts or responses. NanoGPT checks direct connections, gateways, and every fallback, even when you select a provider yourself. If no compatible route exists, the request fails before NanoGPT sends your prompt to a model provider.
+
+## Enable ZDR only
+
+### One API key
+
+For a sensitive workload, use a dedicated API key. That way, every text request made with the key requires ZDR even if your client leaves out the request option.
+
+1. Open [API keys](https://nano-gpt.com/api/keys) and create a key or find the one your application uses.
+2. Click the **Settings** gear next to the key. Under **Request Logging**, turn off **Enable Logging** if it's on.
+3. Under **Data retention routing**, select **ZDR only** and click **Save Changes**.
+4. Configure your application to use that key for the workload.
+
+### Account default
+
+Open [Settings → Privacy & analytics](https://nano-gpt.com/settings#zdr-routing). Under **Zero Data Retention routing**, choose **ZDR only**. This applies to web chat and new API keys. The **Zero retention** switches on the same page control individual features separately.
+
+**Check existing keys.** A key set to **Anonymized** keeps that setting even after you enable ZDR on the account. Review the keys listed below the control and set them to **ZDR only** if needed. Older keys marked **Unset** follow the account setting.
+
+### Team billing
+
+As a team owner or admin, open [Teams](https://nano-gpt.com/teams), select the team, and go to **Settings → Models & privacy**. Turn on **Zero data retention only**.
+
+The rule covers every text request billed to the team, including requests made with a member's **Anonymized** key. It leaves personally billed requests unchanged. Turning the team rule off preserves any ZDR requirement that already applied without it.
+
+### One Chat Completions request
+
+To require ZDR for a single Chat Completions call, include `"provider": { "zdr": true }` in the JSON body. Setting `provider.zdr` to `false` cannot override an existing requirement. There is no single request field that enables ZDR across all NanoGPT APIs.
+
+## Check a model's providers
+
+Use `GET /api/models/:canonicalId/providers`. Encode the model ID as one path segment, replacing `/` with `%2F`. This example uses `jq` to show the public provider ID, availability, and privacy details for each route.
+
+```bash
+curl -fsS 'https://api.nano-gpt.com/api/models/moonshotai%2Fkimi-k2.6/providers' \
+  | jq '(.providers // .providerDetails // [])[] | {provider, available, privacy}'
+```
+
+When `supportsProviderSelection` is `true`, look in `providers[]`. For models with fixed routing, the response may include `providerDetails[]` instead. Read each entry's `privacy.classification` and any `privacy.note`.
+
+| Classification | What it means |
+| --- | --- |
+| `zdr` | The provider declares zero retention for this route. |
+| `zdr_on_request` | The provider offers zero retention when your request requires it. Selecting the provider alone is insufficient. |
+| `no_training` | The provider may retain prompts even though it doesn't use them for training. |
+| `retention_training_unknown`, `logs_training_unknown`, `logs_training`, or missing privacy details | Don't assume zero retention. |
+
+The optional `privacy.training` and `privacy.retainsPrompts` fields give more detail. A listing doesn't guarantee the route can serve your options. Keep ZDR enabled so NanoGPT checks the actual request.
+
+## Troubleshoot a failed request
+
+| HTTP status and error code | What to do |
+| --- | --- |
+| 403 `zdr_provider_required` | No ZDR route fits the model and options. Check provider restrictions or choose another model. If `error.reason` is `zdr_routes_rejected_request`, every ZDR route tried refused the request. NanoGPT never retries on a route that retains data. |
+| 400 `zero_data_retention` | Disable the incompatible feature named in the error, such as request logging or context memory. For the Responses API, send the conversation input each time with `store: false` and `background: false`, and omit `previous_response_id`. |
+
+When present, `error.zdr_policy_source` identifies where the requirement came from (`api_key`, `account`, `team`, or `request`). Temporary outages on eligible routes can still return HTTP 503.
+
+## What ZDR routing covers
+
+- **Provider commitments.** NanoGPT relies on provider declarations and can't independently audit provider servers. With [your own provider key](/api-reference/miscellaneous/byok), a ZDR agreement you declare applies only to that credential. It doesn't transfer to a replacement key or a fallback paid for with NanoGPT credits.
+- **Identity.** Both **Anonymized** and **ZDR only** omit your account email and raw user ID. Some routes still send a [stable hashed identifier](https://nano-gpt.com/legal/privacy-policy#openai-safety-identifiers) for safety. ZDR doesn't remove personal information from your prompt. [PII redaction](/api-reference/miscellaneous/pii-redaction) is separate.
+- **Storage.** By default, NanoGPT doesn't store prompts or responses during normal inference. It keeps limited metadata for billing, reliability, and abuse prevention. Enabling ZDR routing doesn't delete existing logs or saved conversations. Batch uploads and batch creation are blocked because they require storage.
+- **Tools.** ZDR routing limits which providers can run the model. Search and URL fetching can still send data to a separate service. Review any tools your application calls before sending sensitive content.
+- **Other endpoints.** [Embeddings](/api-reference/embeddings) have their own list of eligible models. Image, video, audio, and 3D generation can still run with a ZDR-only key. Providers may retain those inputs and outputs.

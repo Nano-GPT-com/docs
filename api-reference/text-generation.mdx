@@ -11,6 +11,8 @@ import ExampleModelHostNotice from '/snippets/example-model-host-notice.mdx';
 
 The NanoGPT API offers multiple ways to generate text, including OpenAI-compatible endpoints and our legacy options. This guide covers all available text generation methods.
 
+To restrict text requests to providers that say they won't retain prompts or responses, [set up Zero Data Retention (ZDR)](/api-reference/miscellaneous/zero-data-retention) for an API key, account, or team.
+
 If you are using a TEE-backed model (e.g., prefixed with `TEE/`), you can also verify the enclave attestation and signatures for your chat completions. See the [TEE Model Verification guide](/api-reference/tee-verification) for more details.
 
 For authenticated API-key requests, you can opt in to a paid input safety preflight by sending the `moderation` header. See [Inline Moderation](/api-reference/miscellaneous/inline-moderation) for supported text routes, model selection, billing behavior, and error codes.
@@ -294,9 +296,9 @@ The `prompt_caching` / `promptCaching` helper accepts these options:
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `enabled` | boolean | — | Enable prompt caching |
+| `enabled` | boolean | - | Enable prompt caching |
 | `ttl` | string | `"5m"` | Cache time-to-live: `"5m"` or `"1h"` |
-| `cut_after_message_index` / `cutAfterMessageIndex` | integer | — | Zero-based index; cache all messages up to and including this index |
+| `cut_after_message_index` / `cutAfterMessageIndex` | integer | - | Zero-based index; cache all messages up to and including this index |
 | `stickyProvider` | boolean | `false` | When `true`, disable automatic failover to preserve explicit prompt-cache consistency. Returns 503 error instead of switching services. |
 
 #### Explicit `cache_control` markers
@@ -411,8 +413,8 @@ If cache consistency is more important than availability for your use case, you 
 ```
 
 **Behavior:**
-- **`stickyProvider: false` (default)** — If the primary service fails, NanoGPT automatically retries with a backup service. Your request succeeds, but the cache may be lost (you'll pay full price for that request and need to rebuild the cache).
-- **`stickyProvider: true`** — If the primary service fails, NanoGPT returns a 503 error instead of failing over. An existing cache may still be usable after recovery if it has not expired; strict mode does not extend its TTL.
+- With **`stickyProvider: false` (default)**, NanoGPT can retry on an eligible backup service if the primary service fails. The backup may need to rebuild the cache, so you may pay full price for that request.
+- With **`stickyProvider: true`**, NanoGPT returns a 503 error if the primary service fails. You may still be able to use the cache after recovery if it hasn't expired. Strict mode doesn't extend its TTL.
 
 **When to use `stickyProvider: true`:**
 - You have very large cached contexts where cache misses are expensive
