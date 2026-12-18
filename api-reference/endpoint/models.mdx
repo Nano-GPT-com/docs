@@ -63,9 +63,22 @@ Other hosted tools, multi-agent requests, background mode, and zero data retenti
 are not currently supported. Check the [live catalog](https://api.nano-gpt.com/api/v1/models?detailed=true)
 for current limits, prices, and supported Batch endpoints before switching an integration.
 
-`openai/gpt-sol-latest` still resolves to <code>{exampleTextModel}</code>, and
-`openai/gpt-astra-latest` still resolves to `openai/gpt-6-astra`. The general chat
-default and this site's examples continue to use GPT-6.1 Sol.
+### GPT, GLM, and Gemini aliases
+
+Paid chat defaults to `openai/gpt-sol-latest`. Both `openai/gpt-sol-latest` and
+`openai/gpt-chat-latest` currently select `openai/gpt-6.2-sol`.
+`openai/gpt-latest` and `openai/gpt-astra-latest` select `openai/gpt-6.3-astra`.
+Both models list a 922,000-token context window and up to 128,000 output tokens.
+The API examples use <code>{exampleTextModel}</code>, which has a 1,050,000-token
+context window. Use a versioned ID to keep the same model when an alias changes.
+
+`z-ai/glm-latest` selects `z-ai/glm-5.4:thinking`, which counts each input token
+twice toward subscription limits. The subscriber chat default remains
+`z-ai/glm-5.3:thinking`, which counts each input token once.
+
+`google/gemini-pro-latest` selects `google/gemini-4-argon`,
+`google/gemini-flash-latest` selects `google/gemini-4-hydrogen`, and
+`google/gemini-flash-lite-latest` selects `google/gemini-3.5-flash-lite`.
 
 ### Qwen 4 Max
 
@@ -97,13 +110,12 @@ same base model and per-token rates, but performs more model work, increasing to
 usage, cost, and latency. The Latest alias continues to select standard Terra by default.
 Choose `openai/gpt-5.6-terra` or `openai/gpt-5.6-terra-pro` explicitly to retain
 those models and their behavior.
-The general chat default and the examples on this site remain GPT-6.1 Sol.
 
 ### DeepSeek Flash Latest
 
-`deepseek/deepseek-v4-flash-latest` and `deepseek-v4-flash-latest` currently select
-DeepSeek V4.1 Flash 1214. Reasoning is off by default. Append `:thinking` or
-`-thinking` to either alias to enable it. All six forms count toward your
+`deepseek/deepseek-v4-flash-latest` currently selects DeepSeek V4.1 Flash 1214.
+You can also omit the provider prefix. Reasoning is off by default. Append
+`:thinking` or `-thinking` to either form to enable it. All six forms count toward your
 subscription at 1x, including during peak hours.
 
 The current snapshot accepts text and images, with a shared 1,048,576-token context
@@ -153,15 +165,20 @@ on your chosen API host for current information.
 
 ### MiniMax Latest and M3.1 Flash
 
-`minimax/minimax-latest` currently resolves to MiniMax M3 Thinking. This
-compatibility alias retains M3's request format and structured-output support;
-it does not automatically select MiniMax M3.1 Flash. Plain `minimax/minimax-m3`
-only thinks when a request [asks for it](/api-reference/miscellaneous/extended-thinking#turn-reasoning-on).
-Reasoning isn't guaranteed on MiniMax M3 Thinking. When MiniMax is the provider, such as with
-`provider: { "only": ["minimax"] }`, M3's thinking is adaptive, so the model can answer
-without any, and MiniMax has no setting to force it.
+`minimax/minimax-latest` currently resolves to `minimax/minimax-m4` (MiniMax M4),
+with a 1,000,000-token context window, up to 524,288 output tokens within the
+remaining context, and always-on reasoning (`low`, `medium`, `high`, `xhigh`, and
+`max`, defaulting to `max`). It costs $0.80 per million input tokens, $3.10 per
+million output tokens, and $0.05 per million cached input tokens, and counts each
+input token twice (2x) toward subscription limits. Pin `minimax/minimax-m3:thinking` for M3 pricing, 1x subscription usage, or strict
+JSON Schema. For zero data retention, also enable
+[ZDR only](/api-reference/miscellaneous/zero-data-retention).
+Plain `minimax/minimax-m3` only thinks when a request
+[asks for it](/api-reference/miscellaneous/extended-thinking#turn-reasoning-on).
+Reasoning isn't guaranteed on MiniMax M3 Thinking: M3's thinking is adaptive, so
+the model can answer without any on simple turns.
 
-For the newer model, select `minimax/minimax-m3.1-flash` explicitly. It is included
+For a lower-cost 1x subscription option, select `minimax/minimax-m3.1-flash` explicitly. It is included
 in subscriptions and supports text, image, and video input, tool calling, a
 shared 1,000,000-token context window, and up to 524,288 output tokens within the
 remaining context. Thinking is always enabled; `reasoning_effort` accepts `low`,

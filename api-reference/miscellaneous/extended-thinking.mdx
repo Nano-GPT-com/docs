@@ -31,7 +31,7 @@ Use `/api/v1/chat/completions` and send any of these. You don't need a different
 ```
 
 Some models also have a `:thinking` ID that reasons without being asked, and their plain ID may start with reasoning off.
-For example, `minimax/minimax-m3` only thinks when a request asks for it, while `minimax/minimax-m3:thinking` and `minimax/minimax-latest` think by default. Some other APIs think by default on this model, so requests moved from one need a setting above or the `:thinking` ID.
+For example, `minimax/minimax-m3` only thinks when a request asks for it, while `minimax/minimax-m3:thinking` thinks by default. Some other APIs think by default on this model, so requests moved from one need a setting above or the `:thinking` ID.
 
 MiniMax M3 decides on each turn whether to think, so a simple turn can return no reasoning even with thinking on.
 

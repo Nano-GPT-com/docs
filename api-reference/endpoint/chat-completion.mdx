@@ -1628,7 +1628,7 @@ NanoGPT strips the suffix before model lookup and uses it as the default `reason
 
 The `:reasoning-effort/high` example requests high effort while hiding reasoning output.
 
-Use `openai/gpt-latest:reasoning-effort/none` to request disabled reasoning, equivalent to the base model with `reasoning_effort: "none"`. This is different from `:reasoning-exclude`, which only hides reasoning output. Models that require reasoning keep their existing restrictions. Explicit body generation settings, including enabled thinking, take precedence over the `none` suffix.
+To turn reasoning off, use a model that supports `none`. For example, `openai/gpt-6-luna:reasoning-effort/none` is equivalent to requesting `openai/gpt-6-luna` with `reasoning_effort: "none"`. The `:reasoning-exclude` suffix only hides reasoning output. Explicit body generation settings, including enabled thinking, take precedence over the `none` suffix.
 
 See [Reasoning Effort Suffixes](/api-reference/miscellaneous/model-suffixes#reasoning-effort-suffixes) for precedence, suffix composition, and Responses/Messages equivalents.
 
