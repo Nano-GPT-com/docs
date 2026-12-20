@@ -7,7 +7,7 @@ openapi: 'POST /v1/images/generations'
 Generate images from text prompts or base64 image inputs using the OpenAI-compatible endpoint. Responses include base64 bytes (`b64_json`) by default or signed URLs (`url`) when `response_format: "url"`.
 
 <Note>
-Zero Data Retention (ZDR) does not cover image generation or editing. These requests still run when ZDR-only routing is enabled, and providers may store your prompts, input media and outputs. See the [Privacy Policy](https://nano-gpt.com/legal/privacy-policy).
+Zero Data Retention (ZDR) does not cover image generation or editing. Ordinary image requests can still run when ZDR-only routing is enabled, but multi-turn edit state is unavailable. Providers may store your prompts, input media and outputs. See the [Privacy Policy](https://nano-gpt.com/legal/privacy-policy).
 </Note>
 
 For new integrations that do not need OpenAI-compatible request shapes, use the dedicated [Image API](/api-reference/image-generation). It supports image model discovery, endpoint metadata, public pricing metadata, and normalized generation through `POST /api/v1/images`.
@@ -32,12 +32,13 @@ Image inputs (img2img/inpainting):
 - `imageDataUrl` (string, optional): Base64 data URL for a single input image.
 - `imageDataUrls` (array, optional): Multiple base64 data URLs for supported models.
 - `maskDataUrl` (string, optional): Base64 mask data URL for inpainting.
+- `image_edit_details` (array, optional): Copy this from the previous result when continuing an edit with its image.
 
 Generation controls (model-specific):
 - `strength`, `guidance_scale`, `num_inference_steps`, `kontext_max_mode`.
 - `seed` is an optional model-specific hint that may improve reproducibility where supported. Identical results are not guaranteed. Check the selected model's `supported_parameters` metadata before using this field.
 
-GPT Image output controls (`gpt-image-1`, `gpt-image-1.5`, `gpt-image-2`, and the GPT Image 2.5 and 2.6 Flare and Sunburst models):
+GPT Image output controls (`gpt-image-1`, `gpt-image-2`, and the GPT Image 2.5 and 2.6 Flare and Sunburst models):
 - `quality` (string, optional): Model-specific quality level, for example `low`, `medium`, or `high`. GPT Image 2.5 and 2.6 also accept `xhigh` and `max`.
 - `output_format` (string, optional): `png`, `jpeg`, or `webp`. GPT Image 2.6 also supports animated `gif` for generation without reference images.
 - `output_compression` (integer, optional): `0`–`100`. Applies to `jpeg` and `webp` output only.
@@ -54,6 +55,12 @@ For OpenAI-compatible image editing, use [Image Edits](/api-reference/endpoint/i
 - Each `data[i]` contains either `b64_json` (default) or `url` (when `response_format: "url"`), never both.
 - When requesting `response_format: "url"`, the API may still return `b64_json` if URL generation (upload/presign) fails, as a fallback.
 - Signed URLs expire after 24 hours, and the stored image is deleted after about a day. Download promptly for long-term storage.
+
+### Continue editing a generated image
+
+Direct OpenAI GPT Image 1, 2, 2.5 and 2.6 and Vertex Gemini Nano Banana 2, 2.1, 3 and Pro results may include `data[i].image_edit_details`. Save the array with that image. To refine it, send the image first, the unchanged array as a top-level `image_edit_details` field and a new prompt on the same model and variant. If the field is absent, omit it from the next request.
+
+NanoGPT does not store the edit state. The signed array carries Gemini's `thoughtSignature` automatically. Edit state is unavailable with ZDR. See [Multi-turn editing](/api-reference/endpoint/image-edits#multi-turn-editing) for a request example and routing restrictions.
 
 ## Examples
 

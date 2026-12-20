@@ -9,7 +9,7 @@ description: "OpenAI-compatible image editing endpoint with multipart and JSON i
 Use the image edits endpoint to modify one or more input images with a text prompt. This is an OpenAI-compatible image editing endpoint.
 
 <Note>
-Zero Data Retention (ZDR) does not cover image generation or editing. These requests still run when ZDR-only routing is enabled, and providers may store your prompts, input media and outputs. See the [Privacy Policy](https://nano-gpt.com/legal/privacy-policy).
+Zero Data Retention (ZDR) does not cover image generation or editing. Ordinary image requests can still run when ZDR-only routing is enabled, but multi-turn edit state is unavailable. Providers may store your prompts, input media and outputs. See the [Privacy Policy](https://nano-gpt.com/legal/privacy-policy).
 </Note>
 
 GPT Image 2 remains the compatibility choice for requests that include a mask. For natural-language edits without a mask, use `openai/gpt-image-2.5/flare/edit` for the current everyday recommendation.
@@ -107,11 +107,43 @@ Responses follow the same image response conventions as image generation. Depend
 }
 ```
 
+## Multi-turn editing
+
+To refine an image over several turns, keep the image and its **own** `data[i].image_edit_details` together. For example, after generating a blue mug, ask for a gold handle, then use the new result to change the background.
+
+1. Pick one result from generation or editing. If it has `image_edit_details`, copy the entire one-element array unchanged.
+2. Send the previous image as the first image input, the array at the top level, and the next prompt. Keep the same model and variant, including Flare or Sunburst.
+3. For each further edit, replace both the image and the array with the latest pair. If the array is absent, you can still edit the image without state. Never reuse an older array with a different result.
+
+This example builds the next JSON body for `POST /api/v1/images/edits` from a `gpt-image-2` PNG result returned with `response_format: "b64_json"`.
+
+```javascript
+const previous = result.data[0];
+const body = {
+  model: "gpt-image-2",
+  prompt: "Give the mug a gold handle. Keep the blue glaze.",
+  imageDataUrl: "data:image/png;base64," + previous.b64_json,
+  image_edit_details: previous.image_edit_details
+};
+```
+
+For multipart requests, upload the previous image in `image` and send `image_edit_details` once as a text field containing `JSON.stringify(previous.image_edit_details)`. Omit the field if the result has no state.
+
+| Direct route | Supported models | `format` |
+| --- | --- | --- |
+| OpenAI | GPT Image 1, 2, 2.5 Flare and Sunburst, 2.6 Flare and Sunburst | `openai-images-v1` |
+| Google Vertex AI | Gemini Nano Banana 2, 2.1, 3 (generate mode) and Pro | `google-gemini-v1` |
+
+Each array item has exactly three fields. `type` is `image_edit.encrypted`, `format` identifies the route, and `data` is opaque. NanoGPT wraps the provider's edit state, including Gemini's `thoughtSignature`, and uses an HMAC to bind it to the model and serving route (including the OpenAI credential). Do not send `thoughtSignature` or `thought_signature` directly. OpenAI also accepts `encrypted_edit_state` as an alternative to `image_edit_details`. Never send both.
+
+NanoGPT does not store edit state between turns. Normal image and provider retention policies still apply. State can be absent if the provider omits it or it would exceed the response size limit. Requests that require ZDR cannot use edit state. Avoid `safe_mode`, BYOK and provider overrides for follow-up edits.
+
 ## Common Errors
 
 | Code | Description |
 | --- | --- |
 | `missing_image_input` | `image` is required. |
+| `invalid_image_edit_details` | Check the model, previous image and unmodified array. Send the array at the top level only and omit incompatible routing options. |
 | `image_input_too_large` | Upload or input image is too large. |
 | `invalid_multipart_body` | Multipart body could not be parsed. |
 | `rate_limit_exceeded` | Too many image edit uploads. |

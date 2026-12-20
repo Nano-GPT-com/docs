@@ -341,6 +341,7 @@ Content can be a string or an array of content parts:
 | --- | --- |
 | `input_text` | Text input |
 | `input_image` | Image input (via URL or file_id) |
+| `input_audio` | [Inline audio](#audio-input) in a user message (MP3, WAV or PCM16) |
 | `input_video` | Video input (via HTTPS URL or video data URL) |
 | `input_file` | File input |
 | `output_text` | Text output (includes annotations/logprobs) |
@@ -359,6 +360,54 @@ Content can be a string or an array of content parts:
 The `detail` parameter can be: `auto`, `low`, or `high`.
 
 For many or large images, prefer public HTTPS URLs over inline base64 data. See [Image Input](/api-reference/endpoint/chat-completion#image-input) for the 32 MiB request limit on `https://api.nano-gpt.com` (compressed and decompressed) and when to send images inline. `https://nano-gpt.com` has an edge limit of about 4.5 MB per request, compressed or not; use `https://api.nano-gpt.com` for large requests.
+
+#### Audio Input
+
+On `POST /api/v1/responses`, add an `input_audio` part to a **user** message alongside the question you want answered. Use `openai/gpt-audio-mini` or a Gemini 2.5, 3.x or 4.x model on a route with native audio input, such as `google/gemini-2.5-flash-lite`.
+
+The nested OpenAI form puts the audio fields inside `input_audio`. Replace the placeholder with the base64-encoded bytes of the clip.
+
+```json
+{
+  "model": "openai/gpt-audio-mini",
+  "store": false,
+  "input": [
+    {
+      "role": "user",
+      "content": [
+        { "type": "input_text", "text": "Which dates does the speaker mention?" },
+        {
+          "type": "input_audio",
+          "input_audio": { "format": "mp3", "data": "BASE64_MP3_BYTES" }
+        }
+      ]
+    }
+  ]
+}
+```
+
+The flat OpenRouter or Requesty form puts those fields next to `type`. This PCM16 example can replace the audio part above.
+
+```json
+{
+  "type": "input_audio",
+  "format": "pcm16",
+  "sample_rate": 16000,
+  "channels": 1,
+  "data": "BASE64_PCM16_BYTES"
+}
+```
+
+- **Encoding.** Use standard base64 with padding where required. Omit whitespace and data URL prefixes. URLs and file IDs are unsupported. Choose one layout per part.
+- **MP3 and WAV.** Set `format` to `mp3` or `wav` and omit `sample_rate` and `channels`.
+- **Raw PCM16.** Use signed 16-bit little-endian samples. Set `format` to `pcm16` (`pcm` and `audio/pcm` also work). Supply a numeric `sample_rate` of 8000, 11025, 16000, 22050, 24000, 32000, 44100 or 48000 Hz. Set `channels` to `1` (default) or `2`. NanoGPT wraps the samples in a WAV header in memory.
+- **Limits per request.** Up to 4 clips, 20 MiB of decoded audio and 20 minutes of audio in total across all clips.
+
+<Note>
+NanoGPT disables Responses storage for audio requests. Omit `store` or set it to `false`. Both `store: true` and `background: true` return HTTP 400. Keep any history you need on your side.
+
+Disabling storage does not guarantee provider Zero Data Retention (ZDR). Requests that require ZDR or have account audio ZDR enabled return HTTP 403. PII redaction cannot redact speech, so requests with PII redaction enabled return HTTP 400.
+</Note>
 
 #### Video Input
 
