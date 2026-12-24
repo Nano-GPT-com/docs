@@ -84,7 +84,7 @@ Use either header:
 | `tool_choice` | string or object | -- | Control tool selection behavior |
 | `disable_parallel_tool_use` | boolean | -- | Disable parallel tool calls |
 | `thinking` | object | -- | Enable extended thinking for supported models |
-| `metadata` | object | -- | Request metadata (`user` or `user_id`) |
+| `metadata` | object | -- | For [reseller end-user IDs](/authentication#end-user-ids-for-resellers), use `metadata.user_id` or `metadata.user`. The `X-End-User-Id` header takes precedence. |
 | `service_tier` | string | -- | Service tier: `"auto"`, `"default"`, `"standard"`, `"flex"`, `"fast"`, the legacy `"priority"` alias, or `"batch"` |
 
 ### Message Format

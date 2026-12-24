@@ -155,11 +155,11 @@ For [inline reasoning effort updates](/api-reference/miscellaneous/inline-reason
 | `metadata` | object | No | Custom metadata (max 16 keys, 64 char keys, 512 char values) |
 | `truncation` | string | No | Truncation strategy: `auto` or `disabled` |
 | `context_management` | array or null | No | Server-side compaction on native OpenAI models: `[{ "type": "compaction", "compact_threshold": 200000 }]`. Other models ignore it. See [Server-side compaction](#server-side-compaction). |
-| `user` | string | No | Unique user identifier |
+| `user` | string | No | Fallback [end-user ID](/authentication#end-user-ids-for-resellers) when the header is absent and `safety_identifier` has no valid ID. |
 | `seed` | integer | No | Optional integer forwarded on model/provider routes that support seeded sampling. This may improve reproducibility but does not guarantee identical output. Results can change if NanoGPT selects a different automatic or fallback route, or if the provider changes its backend. |
 | `conversation` | object | No | Conversation context: `{ id?: string, messages?: InputItem[] }` |
 | `include` | string[] | No | Additional fields to include in response |
-| `safety_identifier` | string | No | Safety tracking identifier |
+| `safety_identifier` | string | No | [End-user ID for safety holds](/authentication#end-user-ids-for-resellers). The `X-End-User-Id` header takes precedence. |
 | `prompt_cache_key` | string | No | Key for prompt caching |
 | `background` | boolean | No | Enable background/async processing |
 | `service_tier` | string | No | Service tier: `"auto"`, `"default"`, `"flex"`, `"fast"`, or the legacy `"priority"` alias. See [Service tiers (Flex and Fast/Priority)](#service-tiers-priority) near the end. |

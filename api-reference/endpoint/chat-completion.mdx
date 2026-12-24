@@ -191,6 +191,8 @@ Streaming responses emit delta events that mirror OpenAI's `tool_calls` schema, 
 
 The Chat Completion endpoint provides OpenAI-compatible chat completions.
 
+If you serve multiple customers, send `X-End-User-Id` or the top-level `user` field to scope safety holds to a customer. See [End-user IDs for resellers](/authentication#end-user-ids-for-resellers).
+
 ## Provider Routing Suffixes
 
 Provider-selection-capable models support routing preference suffixes such as `:fast` and `:cheap`. See [Provider Selection > Per-Request Routing Preference](/api-reference/miscellaneous/provider-selection#per-request-routing-preference) for the full list and billing rules, or [Model Suffixes](/api-reference/miscellaneous/model-suffixes) for all suffix composition rules.

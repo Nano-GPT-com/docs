@@ -26,7 +26,7 @@ Core fields:
 - `n` (integer, optional): Number of images to generate (default `1`).
 - `size` (string, optional): Requested output size or model-specific resolution value. Use `GET /api/v1/image-models?detailed=true` and read `supported_parameters.resolutions` for the selected model's supported values.
 - `response_format` (string, optional): `b64_json` (default) or `url`.
-- `user` (string, optional): End-user identifier.
+- `user` (string, optional): End-user identifier. Support varies by route. Resellers should send the [`X-End-User-Id` header](/authentication#end-user-ids-for-resellers).
 
 Image inputs (img2img/inpainting):
 - `imageDataUrl` (string, optional): Base64 data URL for a single input image.

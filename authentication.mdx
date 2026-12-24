@@ -41,6 +41,31 @@ curl "https://api.nano-gpt.com/api/v1/models" \
   -H "Authorization: Bearer sk-nano-YOUR_API_KEY"
 ```
 
+### End-user IDs for resellers
+
+If several customers share your NanoGPT account, send an optional `X-End-User-Id` header alongside your API key. Assign each customer a distinct, opaque ID on your server and reuse it across requests and conversations. Avoid names, email addresses, and other personal data.
+
+```http
+Authorization: Bearer YOUR_API_KEY
+X-End-User-Id: usr_7f43a2
+```
+
+NanoGPT can then apply a safety hold to the affected customer while others keep using your account. Without a valid ID, holds apply at the account level. Account-wide protections still apply to combined traffic. The ID doesn't create a separate bill or [rate limit](/api-reference/miscellaneous/rate-limits) for each customer.
+
+Use **1–128 characters** consisting of ASCII letters, digits, or `._:@+=/-`. The header takes precedence. An invalid header returns HTTP `400` with `error.code` set to `invalid_end_user_id`, even if the body contains a valid ID.
+
+If your client can't set custom headers, use one of the string fields below. The safety checks ignore invalid body IDs and don't recognize `end_user` or `end_user_id` as aliases.
+
+| Endpoint | Body field when the header is absent |
+| --- | --- |
+| [Chat Completions](/api-reference/endpoint/chat-completion) | Top-level `user` |
+| [Responses](/api-reference/endpoint/responses) | First valid value from `safety_identifier`, then `user` |
+| [Messages](/api-reference/endpoint/messages) | `metadata.user_id`. If you also set a nonempty `metadata.user`, it takes precedence. |
+
+For image generation, video generation, speech, and transcription, use the header. Body field support varies by route.
+
+NanoGPT uses an account-specific hash for safety holds. Some providers receive a stable, derived safety ID, even with [Zero Data Retention](/api-reference/miscellaneous/zero-data-retention). The [Private Mode](/api-reference/miscellaneous/private-mode) relay does not forward this header.
+
 ### Common errors
 
 - `401 Unauthorized`: Missing/invalid/revoked API key (or your key is inactive/expired, if your account has expiration enabled)
