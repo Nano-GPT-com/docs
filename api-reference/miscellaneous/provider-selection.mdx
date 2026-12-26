@@ -467,7 +467,7 @@ Invalid object shapes return a structured `400` error:
 - If `provider.quantizations` and `provider.min_quantization` have no overlap, the request is invalid.
 - Unknown providers in `only` return `provider_unknown_provider`.
 - Unknown providers in `order` and `ignore` are ignored. The exception is `provider.allow_fallbacks: false`, which makes `order` the full list, enforced like `only`. If `order` names no usable provider, the request returns `provider_unknown_provider`. If it shares none with `only`, the request returns `provider_order_only_conflict`. If **Enable paid models on API** is off for a subscription, it returns `provider_selection_not_available`.
-- `provider.data_collection` must be `allow` or `deny`. `deny` returns `provider_data_collection_unsupported`, unless the request also sends `provider.zdr: true`. To require zero data retention, send `provider.zdr: true`.
+- `provider.data_collection` must be `allow` or `deny`. `deny` requires zero data retention, the same as `provider.zdr: true`, `zdr: true` or the `X-ZDR: true` header. A request that both requires and disables zero data retention fails.
 - `provider.max_price.prompt` and `provider.max_price.completion` must be non-negative numbers.
 - `provider.allow_fallbacks` and `provider.require_parameters` must be booleans.
 - `provider.sort` must be a string or an object with `by` and an optional `partition`. Invalid values return `provider_sort_invalid`.
