@@ -716,7 +716,7 @@ print(message.content[0].text)
 
 ## Limitations
 
-- GPU-TEE models do not support streaming through `POST /api/v1/messages`. Use `POST /api/v1/chat/completions` if you need streaming with GPU-TEE models.
+- GPU-TEE models are not supported on `POST /api/v1/messages`, streaming or not. Use `POST /api/v1/chat/completions` for GPU-TEE models.
 
 ## Migration from Anthropic
 

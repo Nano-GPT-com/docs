@@ -496,7 +496,7 @@ await client.chat.completions.create(
 ```
 
 ANTHROPIC-COMPATIBLE /v1/messages
-Point the Anthropic SDK at https://api.nano-gpt.com/api to reuse this adapter (streaming is unavailable for GPU-TEE models).
+Point the Anthropic SDK at https://api.nano-gpt.com/api to reuse this adapter (GPU-TEE models are not supported there; use /v1/chat/completions).
 
 ```ts
 import Anthropic from '@anthropic-ai/sdk';
