@@ -1,0 +1,64 @@
+---
+title: "Tinfoil PII Redaction"
+description: "See what the model receives, how NanoGPT restores placeholders in replies and streams, and how to skip redaction for one request."
+---
+
+To try Tinfoil on a supported Chat Completions request, send the HTTP header `redaction: tinfoil`. NanoGPT replaces detected personal information with placeholders before the model sees your message.
+
+Here's how a detected name can travel through one request.
+
+| Step | Text |
+| --- | --- |
+| You send | `Write a greeting for Sam Lee.` |
+| The model receives | `Write a greeting for ⟦PERSON_k3x9q⟧.` |
+| The model replies | `Welcome, ⟦PERSON_k3x9q⟧!` |
+| You receive | `Welcome, Sam Lee!` |
+
+NanoGPT receives the original API request. It verifies Tinfoil's enclave and encrypts the text sent there for detection. NanoGPT combines the positions returned by the filter with its own local checks. Detection can miss sensitive information, so keep credentials out of prompts.
+
+## Recognize a placeholder
+
+In `⟦PERSON_k3x9q⟧`, the uppercase class tells the model what kind of value it is handling. The code distinguishes values within that class.
+
+- The ten classes are `PERSON`, `EMAIL`, `PHONE`, `ADDRESS`, `ACCOUNT`, `URL`, `IP`, `DATE`, `SECRET` and `PII`.
+- The underscore separates the class from a five-character code drawn from `abcdefghijkmnpqrstuvwxyz23456789`. If two values would get the same placeholder, NanoGPT can extend the code to eleven characters.
+
+This pattern matches the canonical form, including longer codes.
+
+```regex
+^⟦(PERSON|EMAIL|PHONE|ADDRESS|ACCOUNT|URL|IP|DATE|SECRET|PII)_[abcdefghijkmnpqrstuvwxyz23456789]{5,11}⟧$
+```
+
+`PERSON_COUNT` is an ordinary identifier. The uppercase letters in `COUNT` are outside the code alphabet. Adding brackets won't change that.
+
+## How replies are restored
+
+NanoGPT restores values inline, before returning a successful reply. For a JSON response it processes the complete body. For a stream it holds back a possible partial placeholder so it can recognize one split across chunks. Your client can read the reply normally. **There is currently no response header confirming that Tinfoil PII redaction ran.**
+
+Restoration fails closed. Even a perfect match for the pattern only restores a value if the exact class and code appear in this request's restoration map. If the model invents an unknown code, it stays in the reply. If it drops a placeholder, NanoGPT cannot infer where to put the value back.
+
+Models sometimes change the brackets. NanoGPT also recognizes `[PERSON_k3x9q]`, a single remaining bracket or the bare `PERSON_k3x9q`. On each side without a bracket, an adjacent ASCII letter, digit or underscore blocks restoration. For example, `PERSON_k3x9q_total` stays intact.
+
+**A `SECRET` placeholder is irreversible.** NanoGPT records the placeholder without the original secret in the restoration map. Even if the model copies the code exactly, the reply keeps the placeholder so it cannot echo the credential through restoration.
+
+Detection also fails closed. If the required detector is unavailable or attestation fails, NanoGPT refuses the request with HTTP `503` (`pii_redaction_unavailable`) before sending the prompt to the model.
+
+## Skip redaction for one request
+
+To override an account or API key default, send this **HTTP request header**. It goes outside the JSON body.
+
+```http
+redaction: false
+```
+
+The aliases `redacted`, `piiredaction` and `piiredacted` accept the same values. Any of the four headers accepts `false`, `0`, `no` or `off`. Use just one. An enabling header or a model suffix such as `:redaction`, `:redacted`, `:piiredaction` or `:piiredacted` takes precedence over the opt-out.
+
+Your [provider routing](/api-reference/miscellaneous/provider-selection) settings and any [Zero Data Retention (ZDR)](/api-reference/miscellaneous/zero-data-retention) requirement still apply. ZDR restricts which routes can handle your request. It does not hide the text from the selected model.
+
+## API key masking is separate
+
+[API key masking](/api-reference/miscellaneous/api-key-masking) checks for recognized credentials before PII redaction. It can still run with `redaction: false`. It uses its own placeholders, such as `⟦APIKEY_k3x9qabc⟧`, and can restore keys where its rules allow.
+
+The separate request header `x-nanogpt-api-key-masking` accepts `on` or `off`. In a response, `x-nanogpt-api-key-masking: on` means the masking check ran, even if it found no keys.
+
+See [PII Redaction](/api-reference/miscellaneous/pii-redaction) for supported endpoints, pricing, web chat settings and the differences between Tinfoil and Grepture.

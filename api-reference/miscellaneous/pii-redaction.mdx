@@ -5,7 +5,7 @@ description: 'Optional PII redaction for API and web chat requests.'
 
 # PII Redaction
 
-NanoGPT supports optional PII redaction for API and web chat requests. When redaction is enabled, personal information in your request is replaced with placeholders and the real values are put back into the response.
+NanoGPT supports optional PII redaction for API and web chat requests. Detected personal information is replaced with placeholders. See [Tinfoil PII Redaction](/api-reference/miscellaneous/tinfoil-pii-redaction) for a sample exchange, how restoration works and why secrets stay masked.
 
 PII redaction is opt-in. You choose between two providers:
 
@@ -45,7 +45,7 @@ NanoGPT's own servers still receive your request as you sent it, as they do with
 
 With Grepture, NanoGPT sends the provider request through Grepture's proxy, which replaces personal information before the model provider sees it and restores it in the response. Context memory, web search and inline moderation run on the original text.
 
-Credential-like secrets are handled differently from normal PII. API keys, tokens, private keys, passwords and similar secrets are replaced with placeholders and are not restored into the response. This is intentional: a credential should never reach a provider, and the model's output should not echo it.
+Values classified as `SECRET` stay masked in the response. [API key masking](/api-reference/miscellaneous/api-key-masking) can catch credentials first and applies its own restoration rules.
 
 ## Supported API Endpoints
 
@@ -257,6 +257,8 @@ These values are replaced with placeholders before reaching the model and restor
 With Tinfoil, in addition to the enclave model, NanoGPT runs deterministic checks for email addresses, IBANs (with checksum), payment cards (with checksum), IP addresses, profile links and common secret formats. Grepture applies its own detection.
 
 ### Secrets And Credentials
+
+This table applies to values detected as `SECRET`. Credentials already replaced by [API key masking](/api-reference/miscellaneous/api-key-masking) follow its separate rules.
 
 | Category | Behavior |
 | --- | --- |

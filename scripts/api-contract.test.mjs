@@ -15,6 +15,23 @@ ajv.addSchema({ ...spec, $id: 'urn:nanogpt:docs' });
 const schema = name => ajv.compile({ $ref: `urn:nanogpt:docs#/components/schemas/${name}` });
 const guide = name => readFileSync(new URL(`../api-reference/endpoint/${name}.mdx`, import.meta.url), 'utf8');
 
+test('Tinfoil guide is discoverable and its placeholder pattern distinguishes identifiers', () => {
+  const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const route = 'api-reference/miscellaneous/tinfoil-pii-redaction';
+  const pages = JSON.parse(read('docs.json')).navigation.groups.flatMap(group => group.pages);
+  assert.equal(pages.filter(page => page === route).length, 1);
+  for (const page of ['introduction', 'api-reference/text-generation', 'api-reference/miscellaneous/pii-redaction']) {
+    assert.ok(read(`${page}.mdx`).includes(`](/${route})`), page);
+  }
+  const guideText = read(`${route}.mdx`);
+  assert.match(guideText, /^---\ntitle: "Tinfoil PII Redaction"\ndescription: ".+"\n---/);
+  const pattern = new RegExp(guideText.match(/```regex\n(.+)\n```/)[1]);
+  for (const token of ['⟦PERSON_k3x9q⟧', '⟦SECRET_23456789abc⟧']) assert.match(token, pattern);
+  for (const text of ['PERSON_COUNT', '⟦PERSON_COUNT⟧', '⟦IP_abcd⟧', '⟦URL_lo01z⟧', '⟦APIKEY_k3x9qabc⟧']) {
+    assert.doesNotMatch(text, pattern);
+  }
+});
+
 test('chat tools validate through request, response, and replay', () => {
   const request = schema('ChatCompletionRequest');
   const response = schema('ChatCompletionResponse');
