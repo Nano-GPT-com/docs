@@ -21,7 +21,11 @@
         g.onerror = resolve;
         document.head.appendChild(g);
       };
-      s.onerror = reject;
+      s.onerror = function () {
+        turndownReady = null;
+        if (s.parentNode) s.parentNode.removeChild(s);
+        reject(new Error('Failed to load Turndown'));
+      };
       document.head.appendChild(s);
     });
     return turndownReady;
@@ -59,14 +63,19 @@
     document.body.appendChild(btn);
   }
 
-  function showFeedback(success) {
+  var feedbackTimer = null;
+  var copySeq = 0;
+
+  function showFeedback(success, seq) {
+    if (seq !== copySeq) return;
+    clearTimeout(feedbackTimer);
     var btn = document.getElementById('copy-md-btn');
     if (!btn) return;
     btn.innerHTML = success
       ? checkIcon + '<span style="margin-left:6px">Copied!</span>'
       : '<span>Failed to copy</span>';
     btn.style.background = success ? '#15803D' : '#DC2626';
-    setTimeout(function () {
+    feedbackTimer = setTimeout(function () {
       btn.innerHTML = defaultHTML;
       btn.style.background = '#16A34A';
     }, 2000);
@@ -93,6 +102,9 @@
     var removeSelectors = [
       'button',
       'nav',
+      '#pagination',
+      '[data-layout-item="pagination"]',
+      '[aria-label="Pagination"]',
       'footer',
       '[aria-label="Navigation"]',
       '[class*="breadcrumb"]',
@@ -132,13 +144,21 @@
 
     // Remove Mintlify "Powered by" elements
     clone.querySelectorAll('a[href*="mintlify.com"]').forEach(function (el) {
-      var parent = el.closest('div') || el.parentElement;
-      if (parent && parent.textContent.includes('Powered by')) {
-        parent.remove();
-      } else {
+      var parent = el.parentElement;
+      if (/powered by/i.test(el.textContent)) {
         el.remove();
+      } else if (parent && parent !== clone && parent.textContent.trim().length < 100 &&
+                 /powered by/i.test(parent.textContent)) {
+        parent.remove();
       }
     });
+
+    var hasProse = Array.from(clone.querySelectorAll('h2, h3, p')).some(function (el) {
+      return !el.closest('.api-section') && el.textContent.trim();
+    });
+    if (hasProse) {
+      clone.querySelectorAll('.api-section').forEach(function (el) { el.remove(); });
+    }
 
     // Reveal hidden tab/accordion content so all tabs get captured
     clone.querySelectorAll('[hidden], [aria-hidden="true"]').forEach(function (el) {
@@ -171,13 +191,17 @@
 
   function handleCopy() {
     var btn = document.getElementById('copy-md-btn');
+    if (!btn) return;
+    var seq = ++copySeq;
+    clearTimeout(feedbackTimer);
     btn.innerHTML =
       copyIcon + '<span style="margin-left:6px">Loading...</span>';
 
-    loadTurndown()
+    return loadTurndown()
       .then(function () {
+        if (seq !== copySeq) return;
         var contentEl = getContentElement();
-        if (!contentEl) return showFeedback(false);
+        if (!contentEl) return showFeedback(false, seq);
 
         var clone = cleanClone(contentEl.cloneNode(true));
 
@@ -216,7 +240,12 @@
               if (m) lang = m[1];
             }
             var code = codeEl.textContent;
-            return '\n\n```' + lang + '\n' + code.replace(/\n$/, '') + '\n```\n\n';
+            var maxRun = 0;
+            (code.match(/`+/g) || []).forEach(function (run) {
+              maxRun = Math.max(maxRun, run.length);
+            });
+            var fence = '`'.repeat(Math.max(3, maxRun + 1));
+            return '\n\n' + fence + lang + '\n' + code.replace(/\n$/, '') + '\n' + fence + '\n\n';
           }
         });
 
@@ -243,22 +272,44 @@
         var result = 'Source: ' + url + '\n\n' + md;
 
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(result).then(
-            function () { showFeedback(true); },
-            function () { fallbackCopy(result); showFeedback(true); }
+          return navigator.clipboard.writeText(result).then(
+            function () { showFeedback(true, seq); },
+            function () { if (seq === copySeq) showFeedback(fallbackCopy(result), seq); }
           );
         } else {
-          fallbackCopy(result);
-          showFeedback(true);
+          showFeedback(fallbackCopy(result), seq);
         }
       })
       .catch(function () {
-        showFeedback(false);
+        showFeedback(false, seq);
       });
   }
 
   function postProcess(md) {
-    md = md
+    // Hide complete fences while cleaning prose. A closer may be longer than its opener.
+    var marker = '\uE000';
+    while (md.includes(marker)) marker += '\uE000';
+    var blocks = [];
+    var lines = md.split('\n');
+    var prose = [];
+    for (var i = 0; i < lines.length; i++) {
+      var opening = /^ {0,3}(`{3,}|~{3,})(.*)/.exec(lines[i]);
+      if (!opening || (opening[1][0] === '`' && opening[2].includes('`'))) {
+        prose.push(lines[i]);
+        continue;
+      }
+      var close = new RegExp('^ {0,3}' + opening[1][0] + '{' + opening[1].length + ',}[ \\t]*\\r?$');
+      var end = i + 1;
+      while (end < lines.length && !close.test(lines[end])) end++;
+      if (end === lines.length) {
+        prose.push(lines.slice(i).join('\n'));
+        break;
+      }
+      blocks.push(lines.slice(i, end + 1).join('\n'));
+      prose.push(marker + (blocks.length - 1) + marker);
+      i = end;
+    }
+    md = prose.join('\n')
       .replace(/[\u200B\u200C\u200D\uFEFF]/g, '')
       // Remove orphaned anchor links [​](#something)
       .replace(/\[[\s]*\]\(#[^)]*\)/g, '');
@@ -270,7 +321,9 @@
 
     md = md
       // Fix empty heading lines: "## \n\nOverview" → "## Overview"
-      .replace(/^(#{1,6})\s*\n+\s*(.+)/gm, '$1 $2')
+      .replace(/^(#{1,6})\s*\n+\s*(.+)/gm, function (match, hashes, title) {
+        return title.includes(marker) ? match : hashes + ' ' + title;
+      })
       .replace(/^\s*Copy\s*$/gm, '')
       .replace(/^\s*cURL\s*$/gm, '')
       // Remove "Show child attributes" UI text
@@ -280,13 +333,6 @@
       .replace(/^\s*Option \d+\s*$/gm, '')
       // Remove keyboard shortcuts like ⌘I
       .replace(/[⌘⌥⇧⌃][A-Z]/g, '')
-      // Remove Mintlify powered-by
-      .replace(/Powered by.*?Mintlify.*$/gm, '')
-      .replace(/This documentation is built and hosted on Mintlify.*$/gm, '')
-      // Remove prev/next page links at the very end
-      .replace(/(\n\[.+?\]\(\/[^)]+\)){1,2}\s*$/, '')
-      // Remove duplicate auto-generated OpenAPI section if hand-written content exists above
-      .replace(/\n#### Authorizations[\s\S]*$/, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim();
 
@@ -295,11 +341,13 @@
     md = md.replace(/^([\s\S]*?)(^# )/m, function (match, before, heading) {
       // Only strip if the "before" text is short lines (breadcrumbs), not real content
       var lines = before.trim().split('\n').filter(function (l) { return l.trim().length > 0; });
-      var allShort = lines.length > 0 && lines.every(function (l) { return l.trim().length < 60 && l.trim().charAt(0) !== '-' && l.trim().charAt(0) !== '`'; });
+      var allShort = !before.includes(marker) && lines.length > 0 && lines.every(function (l) { return l.trim().length < 60 && l.trim().charAt(0) !== '-' && l.trim().charAt(0) !== '`'; });
       return allShort ? heading : match;
     });
 
-    return md;
+    return md.replace(new RegExp(marker + '(\\d+)' + marker, 'g'), function (_, index) {
+      return blocks[index];
+    });
   }
 
   function joinApiPaths(md) {
@@ -363,8 +411,13 @@
     ta.style.cssText = 'position:fixed;left:-9999px';
     document.body.appendChild(ta);
     ta.select();
-    try { document.execCommand('copy'); } catch (e) {}
-    document.body.removeChild(ta);
+    try {
+      return Boolean(document.execCommand('copy'));
+    } catch (e) {
+      return false;
+    } finally {
+      if (ta.parentNode) ta.parentNode.removeChild(ta);
+    }
   }
 
   function init() {
