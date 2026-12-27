@@ -94,7 +94,7 @@ Check an ID with the public catalog:
 curl -s https://api.nano-gpt.com/api/v1/models | jq -r '.data[].id' | grep -Fx 'anthropic/claude-opus-5.5'
 ```
 
-Some IDs that aren't listed still work. For example, `google/gemini-2.5-flash` works, while the catalog lists `gemini-2.5-flash`. If you get `model_not_supported`, look up the model on the [models page](https://nano-gpt.com/models/text).
+Some IDs that aren't listed still work. If you get `model_not_supported`, look up the model on the [models page](https://nano-gpt.com/models/text).
 
 | OpenRouter | NanoGPT |
 | --- | --- |

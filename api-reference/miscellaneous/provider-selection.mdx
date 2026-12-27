@@ -44,7 +44,7 @@ Gemini models can be served by two separate Google services, and each is its own
 
 - `google` means Google Vertex in `provider.only`, `provider.order` and `X-Provider`. Nobody is moved to AI Studio without choosing it.
 - `provider.ignore: ["google"]` removes both services. Use `google-vertex` or `google-ai-studio` to remove just one.
-- Vertex no longer serves the Gemini 2.5 text models. A request that allows only Vertex for one of them gets an error naming Google AI Studio instead of being moved there.
+- The Gemini 2.5 Flash and Pro text models are retired. Requests for them get a `model_retired` error (HTTP 410).
 
 ## Discover Providers and Pricing
 
