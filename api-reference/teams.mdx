@@ -11,7 +11,21 @@ The Teams API enables programmatic management of teams, members, invitations, us
 
 **Authentication**: All endpoints require session authentication unless otherwise noted.
 
-**Team Identifiers**: Endpoints accept either UUID (`550e8400-e29b-xxxx-xxxxx-xxxxx`) or numeric ID (`123`).
+**Team Identifiers**: Endpoints accept either UUID (`550e8400-e29b-xxxx-xxxxx-xxxxx`) or numeric ID (`123`) unless otherwise noted.
+
+### Security and Governance Features
+
+| Feature | Dashboard | API |
+|---------|-----------|-----|
+| [Single sign-on and SCIM](#single-sign-on-and-scim) | Yes | SCIM endpoints only |
+| [Content guardrails](#content-guardrails) | Yes | Yes |
+| [Provider routing policy](#provider-routing-policy) | Yes | Yes |
+| [EU-only inference](#eu-only-inference) | Yes | Yes |
+| [OpenTelemetry metric export](#opentelemetry-metric-export) | Yes | Yes |
+| [Saved routers](#saved-routers) | No | Yes |
+| [Model approval requests](#model-approval-requests) | No | Yes |
+
+The management endpoints for these features use session authentication, not an API key. SCIM uses its own token.
 
 ---
 
@@ -1002,6 +1016,12 @@ PATCH /api/teams/{teamUuid}/settings
 | `team_usage_limit_usd` | number\|null | No | Team-wide spending limit |
 | `responses_retention_days` | number\|null | No | Team default retention for `/v1/responses` (`0..365`). Use `null` to clear. API-exposed; not currently shown in the team Settings UI |
 | `usage_limit_enforced` | boolean | No | Hard-enforce limits |
+| `zdr_only` | boolean | No | Require a Zero Data Retention route for team-billed text requests |
+| `eu_inference_only` | boolean | No | Require an EU route for team-billed requests. See [EU-Only Inference](#eu-only-inference) |
+| `privacy_preset` | string | No | `eu_zdr` turns on both settings above. Cannot be sent together with either of them |
+| `guardrails_enabled` | boolean | No | Turn [Content Guardrails](#content-guardrails) on or off |
+| `guardrails_overflow_policy` | string | No | `block` or `truncate` |
+| `guardrails_stream_holdback_chars` | integer | No | `64` to `1024` |
 
 **Response**:
 ```json
@@ -1257,6 +1277,762 @@ To allow all models:
 
 ---
 
+## Model Approval Requests
+
+When a team restricts models with [allowed models](#model-access-control), members can ask for a model that is blocked. An owner or admin approves or rejects the request. Approving adds the model to the team's allowed models.
+
+This feature is API-only. There is no screen for it in the team settings yet.
+
+### Request a Model
+
+```
+POST /api/teams/{teamUuid}/model-approval-requests
+```
+
+**Authorization**: Any team member
+
+**Request Body**:
+```json
+{
+  "model_id": "z-ai/glm-5.3",
+  "reason": "Needed for the code review pilot"
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `model_id` | string | Yes | The model to request |
+| `reason` | string | No | Why it is needed, up to 1000 characters |
+
+**Response** (`201`):
+```json
+{
+  "ok": true,
+  "deduplicated": false,
+  "request": {
+    "id": "3f0c7a52-6f0e-4b8e-9a54-0d3b6a1f2c11",
+    "team_uuid": "550e8400-e29b-41d4-a716-446655440000",
+    "team_name": "Acme",
+    "company_uuid": null,
+    "model_id": "z-ai/glm-5.3",
+    "canonical_model_id": "z-ai/glm-5.3",
+    "reason": "Needed for the code review pilot",
+    "status": "pending",
+    "approval_scope": null,
+    "review_note": null,
+    "is_requester": true,
+    "requires_company_approval": false,
+    "created_at": "2026-12-01T10:00:00.000Z",
+    "updated_at": "2026-12-01T10:00:00.000Z",
+    "reviewed_at": null
+  }
+}
+```
+
+If the team already has a pending request for the same model, the response is `200` with `"deduplicated": true` and the existing request.
+
+**Errors**:
+- `400 INVALID_INPUT`: Missing or invalid field
+- `409 MODEL_ALREADY_ALLOWED`: The team can already use this model
+
+### List Requests
+
+```
+GET /api/teams/{teamUuid}/model-approval-requests
+```
+
+**Authorization**: Any team member. Members see only their own requests. Owners and admins see all of them.
+
+| Query parameter | Description |
+|-----------------|-------------|
+| `status` | `pending`, `approved`, `rejected` or `cancelled` |
+| `limit` | `1` to `100`. Default `50` |
+| `mine` | `true` to return only your own requests |
+
+The response contains `team_uuid`, `company_uuid`, `can_review_workspace` and a `requests` array of the objects shown above. To read one request, use `GET /api/teams/{teamUuid}/model-approval-requests/{requestId}`, which returns `{ "request": { ... } }`.
+
+### Approve, Reject or Cancel
+
+```
+PATCH /api/teams/{teamUuid}/model-approval-requests/{requestId}
+```
+
+**Authorization**: Owner or Admin to approve or reject. Only the requester can cancel.
+
+**Request Body**:
+```json
+{
+  "action": "approve",
+  "scope": "workspace_only",
+  "review_note": "Approved for this quarter"
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `action` | string | Yes | `approve`, `reject` or `cancel` |
+| `scope` | string | With `approve` only | `workspace_only` approves the model for this team. It cannot override a restriction set by the team's organization. `company_wide` applies only to teams that belong to an organization, and needs an organization owner or admin who is signed in through company sign-in |
+| `review_note` | string | No | Up to 1000 characters |
+
+**Response**: `ok`, `policy_updated` and the updated `request`.
+
+**Errors**:
+- `400 COMPANY_NOT_ATTACHED`: `company_wide` was used on a team that does not belong to an organization
+- `409 CONFLICT`: The request is no longer pending
+
+---
+
+## Provider Routing Policy
+
+Control which upstream providers can serve team-billed requests. You can set an ordered list, exclude providers, make the list a hard allowlist, and decide whether callers may override it. The policy does not apply to requests billed to a member's personal balance.
+
+**In the dashboard**: **Settings > Models & privacy > Provider routing policy**.
+
+For provider IDs and how selection works on a single request, see [Provider selection](/api-reference/miscellaneous/provider-selection).
+
+### Get Provider Policy
+
+```
+GET /api/teams/{teamUuid}/provider-policy
+```
+
+**Authorization**: Any team member
+
+**Response**:
+```json
+{
+  "provider_policy": {
+    "overrideLock": "reject",
+    "default": {
+      "preferredProviders": ["fireworks", "together"],
+      "enforcePreferredProviders": true,
+      "enableFallback": true
+    }
+  },
+  "warnings": [],
+  "updated_at": "2026-12-01T10:00:00.000Z",
+  "zdr_only": false,
+  "available_providers": [
+    { "id": "fireworks", "label": "Fireworks" }
+  ]
+}
+```
+
+`provider_policy` is `null` when no policy is set. `available_providers` lists every provider ID the policy accepts. Teams that belong to an organization also receive fields that describe the inherited policy.
+
+### Update Provider Policy
+
+```
+PATCH /api/teams/{teamUuid}/provider-policy
+```
+
+**Required Role**: Owner or Admin
+
+**Request Body**:
+```json
+{
+  "provider_policy": {
+    "overrideLock": "reject",
+    "default": {
+      "preferredProviders": ["fireworks", "together"],
+      "excludedProviders": ["deepinfra"],
+      "enforcePreferredProviders": true,
+      "enableFallback": true
+    },
+    "modelOverrides": {
+      "z-ai/glm-5.3": {
+        "preferredProviders": ["together"]
+      }
+    }
+  },
+  "expected_updated_at": "2026-12-01T10:00:00.000Z"
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `provider_policy` | object\|null | Yes | The full policy. `null` removes it |
+| `expected_updated_at` | string\|null | No | The `updated_at` you last read. If the team changed since then, the update is refused with `409` |
+
+**Policy fields**:
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `overrideLock` | string | Yes | What happens when a caller picks a provider. See the table below |
+| `default` | object\|array | No | The rule for all models. An array is short for `preferredProviders` |
+| `modelOverrides` | object | No | Rules for specific models, keyed by model ID. Up to 100 |
+| `allowAutomaticRoutes` | boolean | No | Lets models without provider selection keep their automatic route when the default rule is a hard allowlist |
+
+**Rule fields** (`default` and each entry in `modelOverrides`):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `preferredProviders` | string[] | Up to 8 providers, in order |
+| `excludedProviders` | string[] | Up to 32 providers that are never used |
+| `enforcePreferredProviders` | boolean | `true` makes `preferredProviders` a hard allowlist. `false` makes it an order of preference only. Defaults to `true` when `preferredProviders` is not empty |
+| `enableFallback` | boolean | Try the next allowed provider when one fails. Defaults to `true` |
+
+A model's `preferredProviders` replaces the default list. Exclusions from the default rule and the model rule are combined. The same provider cannot be both preferred and excluded.
+
+**Override lock**:
+
+| Value | Behavior |
+|-------|----------|
+| `allow` | Callers can narrow or reorder the providers the policy allows. Picking one it does not allow fails with `403 provider_not_allowed` |
+| `ignore` | Caller choices are removed and the team policy is used. `provider.zdr: true`, `provider.data_collection: "deny"` and, for Auto Model, `provider.max_price` still apply |
+| `reject` | Requests that pick a provider fail with `403 team_provider_override_locked` |
+
+The lock covers `X-Provider`, provider and routing suffixes on the model ID, `provider` and `providerRoutingPreference` in the body, `X-BYOK-Provider` and `byok.provider`.
+
+**Response**: `ok`, `provider_policy`, `warnings`, `updated_at` and `zdr_only`.
+
+`warnings` do not block the save. Each has a `code` (`provider_not_found`, `model_not_found`, `non_zdr_provider` or `empty_zdr_intersection`), a `scope` and a `message`.
+
+**Errors**:
+- `409 CONFLICT`: The team changed after `expected_updated_at`. `details.current_updated_at` has the current value
+- `422 INVALID_INPUT`: Invalid policy. `details.field` names the field when known
+
+**Inference errors**: When no allowed provider can serve a request, it fails and is not sent to a provider outside the policy. Common errors are `403 provider_not_allowed`, `403 zdr_provider_required` when Zero Data Retention is required and `403 eu_inference_route_unavailable` when EU inference is required. Some failures that depend on the model return `400`.
+
+### Test a Provider Policy
+
+Preview how a model would route under the saved policy or a draft. No inference request is sent and nothing is saved.
+
+```
+POST /api/teams/{teamUuid}/provider-policy/dry-run
+```
+
+**Required Role**: Owner or Admin
+
+**Request Body**:
+```json
+{
+  "model": "z-ai/glm-5.3",
+  "callerProvider": "deepinfra"
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `model` | string | Yes | Model ID, up to 200 characters |
+| `policy` | object\|null | No | A draft policy to test instead of the saved one |
+| `callerProvider` | string | No | Simulates `provider` in the body as a string. When sent together with `callerProviderObject`, it simulates `X-Provider` instead if a policy is being tested, and is ignored if there is no policy |
+| `callerProviderObject` | object | No | Simulates the `provider` object in the body |
+| `callerByokProvider` | string | No | Simulates a BYOK provider choice |
+| `apiKeyAllowedProviders` | object\|null | No | Simulates an API key's provider allowlist, as a map of provider IDs to booleans |
+| `zdrOnly` | boolean | No | Simulates the ZDR-only setting. Defaults to the team's setting |
+| `euInferenceOnly` | boolean | No | Simulates the EU-only setting. Defaults to the team's setting |
+
+The response includes `allowed`, `status`, `canonicalModel`, `overrideAction`, `effectiveOrder`, `effectiveExcludedProviders`, `resolvedProvider`, `resolvedReason`, `billingMode`, `markupPercent` and `warnings`, and sometimes an `error` that explains a blocked route. A blocked route still returns HTTP `200`: check `allowed`, and read the status the real request would get from `status`.
+
+---
+
+## EU-Only Inference
+
+Require an EU inference route for every request billed to the team. If no EU route can serve a request, it fails. It is never sent elsewhere.
+
+**In the dashboard**: **Settings > Models & privacy > European inference**. The same page has a button that turns on EU inference and Zero Data Retention together.
+
+**With the API**: Use [Update Team Settings](#update-team-settings). Owner or Admin only.
+
+```json
+{
+  "eu_inference_only": true
+}
+```
+
+To require EU inference and [Zero Data Retention](/api-reference/miscellaneous/zero-data-retention) together:
+
+```json
+{
+  "privacy_preset": "eu_zdr"
+}
+```
+
+**What it covers**:
+- It applies to all members and API keys when the team pays. It adds to a member's or key's own settings and never relaxes them.
+- It covers where models run. Requests still pass through NanoGPT servers, and account, billing, support and stored data are not moved to the EU.
+- Most EU routes run in EU member states. Some models run on European endpoints that can also be in the EEA, the UK or Switzerland.
+
+**What is unavailable**: GPT models, Auto Model, Decisions models, batches, web search, URL scraping, transcripts, memory, PII redaction, inline moderation, your own provider keys, legacy `/v1/completions`, and image, video, audio, embedding and other non-chat endpoints. Fusion works only when every model it uses has an EU route.
+
+**Pricing**: EU routes count as choosing a provider. Requests are pay-as-you-go at the EU provider's listed price plus the 5% provider-selection fee, and are not included in a subscription. A request retried on another EU provider is billed at the model's standard rate.
+
+**Inference errors**:
+
+| Code | Status | Meaning |
+|------|--------|---------|
+| `eu_inference_route_unavailable` | 403 | No EU route can serve this model with the requested settings |
+| `eu_inference_unsupported_endpoint` | 403 | The endpoint does not support EU inference |
+
+---
+
+## Content Guardrails
+
+Check team-billed prompts and responses against your own patterns, then block, redact or log matches. Guardrails are off by default. Turning them on needs both the team setting and at least one enabled rule.
+
+**In the dashboard**: **Settings > Guardrails**.
+
+Guardrails run on Chat Completions, `/v1/completions` and `/v1/responses` for input and output, and on embeddings for input. They do not run on requests billed to a member's personal balance.
+
+Guardrails check text only. Attachments such as images, audio and files are not scanned, and neither are embedding inputs sent as token numbers.
+
+### Turn Guardrails On
+
+Use [Update Team Settings](#update-team-settings). Owner or Admin only.
+
+```json
+{
+  "guardrails_enabled": true,
+  "guardrails_overflow_policy": "block",
+  "guardrails_stream_holdback_chars": 256
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `guardrails_enabled` | boolean | Turns enforcement on or off |
+| `guardrails_overflow_policy` | string | For text over 512 KiB: `block` (default) refuses it, `truncate` scans only the first 512 KiB and lets the rest through unscanned |
+| `guardrails_stream_holdback_chars` | integer | `64` to `1024`, default `256`. How much streamed text is held back to catch matches split across chunks. A split match longer than this can be missed |
+
+### List Rules
+
+```
+GET /api/teams/{teamUuid}/guardrails
+```
+
+**Authorization**: Any team member
+
+The response includes the settings above, `guardrails_version`, `rules`, the built-in `presets` and `limits`. A team can have up to 50 rules.
+
+### Create a Rule
+
+```
+POST /api/teams/{teamUuid}/guardrails
+```
+
+**Required Role**: Owner or Admin
+
+**Request Body**:
+```json
+{
+  "name": "Internal project codes",
+  "pattern": "PRJ-[0-9]{6}",
+  "scope": "both",
+  "action": "redact",
+  "replacement": "[PROJECT]"
+}
+```
+
+Or start from a built-in preset:
+```json
+{
+  "preset_id": "aws-access-key"
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `preset_id` | string | No | A built-in preset. Other fields you send override it |
+| `name` | string | Without `preset_id` | Up to 64 characters |
+| `pattern` | string | Without `preset_id` | An RE2 regular expression, up to 500 characters. Lookarounds and backreferences are not supported |
+| `flags` | string | No | Any of `i`, `m` and `s` |
+| `scope` | string | No | `input`, `output` or `both`. Default `both` |
+| `action` | string | No | `block`, `redact` or `log_only`. Default `block` |
+| `replacement` | string | No | Text used by `redact`, up to 64 characters. Default `[REDACTED]` |
+| `applies_to_roles` | string[]\|null | No | Limit the rule to `owner`, `admin` or `member`. `null` applies it to everyone |
+| `priority` | integer | No | `-1000` to `10000`, default `100`. Lower numbers run first |
+| `enabled` | boolean | No | Default `true` |
+
+**Presets**:
+
+| Default action | Preset IDs |
+|----------------|------------|
+| `block` | `aws-access-key`, `private-key`, `github-token`, `stripe-secret-key`, `openai-api-key`, `slack-token` |
+| `redact` | `us-ssn`, `credit-card`, `email-address`, `jwt-token` |
+
+**Response** (`201`): the created `rule` and the new `guardrails_version`.
+
+**Errors** (`422`): `INVALID_INPUT`, `GUARDRAIL_RULE_LIMIT_EXCEEDED`, or a code that says why the pattern was refused, such as `INVALID_REGEX`, `UNSUPPORTED_LOOKAROUND`, `UNSUPPORTED_BACKREFERENCE` or `PATTERN_TOO_COMPLEX`.
+
+### Update or Delete a Rule
+
+```
+PATCH /api/teams/{teamUuid}/guardrails/{ruleId}
+DELETE /api/teams/{teamUuid}/guardrails/{ruleId}
+```
+
+**Required Role**: Owner or Admin
+
+`PATCH` accepts the fields above except `preset_id`, and needs at least one. It returns `rule` and `guardrails_version`. `DELETE` returns `ok`, `deleted_id` and `guardrails_version`.
+
+### Test Rules
+
+Run sample text against the saved enabled rules, or against a draft in `rule`. The sample is not stored.
+
+```
+POST /api/teams/{teamUuid}/guardrails/test
+```
+
+**Required Role**: Owner or Admin
+
+**Request Body**:
+```json
+{
+  "text": "Status of PRJ-123456?",
+  "direction": "input",
+  "rule": {
+    "pattern": "PRJ-[0-9]{6}",
+    "action": "redact",
+    "replacement": "[PROJECT]"
+  }
+}
+```
+
+`text` can be up to 64 KiB. `direction` is `input` (default) or `output`. Optional `actor_role` and `overflow_policy` simulate a role and the overflow setting. In a draft `rule`, only `pattern` is required and `action` defaults to `redact`.
+
+**Response**:
+```json
+{
+  "action": "redact",
+  "blocked_by_rule_name": null,
+  "overflow_blocked": false,
+  "total_matches": 1,
+  "matches": [
+    {
+      "rule_id": null,
+      "rule_name": "Draft rule",
+      "action": "redact",
+      "match_count": 1
+    }
+  ],
+  "redacted_preview": "Status of [PROJECT]?"
+}
+```
+
+### List Guardrail Events
+
+```
+GET /api/teams/{teamUuid}/guardrails/events
+```
+
+**Required Role**: Owner or Admin
+
+| Query parameter | Description |
+|-----------------|-------------|
+| `limit` | `1` to `200`. Default `50` |
+| `direction` | `input`, `output` or `all` |
+| `action` | `block`, `redact`, `log_only` or `all` |
+
+Returns `events` and a `summary`. Each event has the rule, direction, action, model, match count, request ID and time. Prompts, responses and matched text are never recorded.
+
+### What Callers See
+
+A blocked prompt is not sent to the model you requested, and there is no generation charge. If the request also uses paid [inline moderation](/api-reference/miscellaneous/inline-moderation), that check runs first, so it can still process the prompt and be billed. The response is HTTP `400`:
+
+```json
+{
+  "error": {
+    "message": "Request blocked by team content guardrail.",
+    "type": "invalid_request_error",
+    "code": "team_guardrail_blocked",
+    "rule_name": "Internal project codes"
+  }
+}
+```
+
+When a Chat Completions response is blocked, `finish_reason` is `content_filter` and `x_nanogpt_guardrail` names the rule. In a stream, output stops at that point, so text sent earlier in the stream has already reached the caller.
+
+---
+
+## Saved Routers
+
+Save a named routing rule for the team and call it like a model. A router picks a model from simple facts about the request, such as whether it has tools or how many messages it contains.
+
+Routers are managed with the API only. There is no screen for them in the team settings yet.
+
+### Create or Replace a Router
+
+```
+PUT /api/teams/{teamUuid}/routers/{slug}
+```
+
+**Required Role**: Owner or Admin
+
+`slug` uses lowercase letters, digits and single hyphens, up to 64 characters.
+
+**Request Body**:
+```json
+{
+  "rules": [
+    {
+      "when": { "has_tools": true },
+      "target": "anthropic/claude-sonnet-5.5"
+    },
+    {
+      "when": { "min_messages": 20 },
+      "target": ["z-ai/glm-5.3", "z-ai/glm-5.2"]
+    }
+  ],
+  "default": "z-ai/glm-5.2"
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `rules` | array | Yes | Up to 16 rules, checked in order. The first match wins. Can be empty |
+| `default` | string\|string[] | Yes | The target when no rule matches |
+
+**Conditions in `when`** (at least one, and all must match):
+
+| Field | Type | Matches when |
+|-------|------|--------------|
+| `has_tools` | boolean | The request has, or does not have, a non-empty `tools` array |
+| `stream` | boolean | The request streams, or does not |
+| `min_messages` | integer | It has at least this many messages |
+| `max_messages` | integer | It has at most this many messages |
+
+**Targets** can be:
+- A model ID from the catalog, except free and beta models
+- An array of 1 to 4 different model IDs, tried in order as [model fallbacks](/api-reference/miscellaneous/provider-selection#model-fallbacks)
+- `auto-model`
+- A preset, as `@preset/<name>`. It is looked up in the account of the person making the request, not the person who saved the router
+
+**Response**: `201` for a new router, `200` for a replaced one.
+```json
+{
+  "slug": "support-bot",
+  "policy": {
+    "rules": [
+      {
+        "when": { "has_tools": true },
+        "target": "anthropic/claude-sonnet-5.5"
+      },
+      {
+        "when": { "min_messages": 20 },
+        "target": ["z-ai/glm-5.3", "z-ai/glm-5.2"]
+      }
+    ],
+    "default": "z-ai/glm-5.2"
+  }
+}
+```
+
+**Errors**:
+- `400 INVALID_INPUT`: Invalid slug
+- `422 INVALID_INPUT`: Invalid rules, an unavailable target, or the team's limit of 16 routers or 32 KiB in total was reached
+
+### List, Read and Delete Routers
+
+```
+GET /api/teams/{teamUuid}/routers
+GET /api/teams/{teamUuid}/routers/{slug}
+DELETE /api/teams/{teamUuid}/routers/{slug}
+```
+
+**Required Role**: Owner or Admin
+
+The list returns `{ "routers": [{ "slug": "...", "policy": { ... } }] }`. Reading one returns `slug` and `policy`. Deleting returns `{ "deleted": true }`.
+
+### Use a Router
+
+Any active member whose requests bill to the team can use its routers. Send `@router/<slug>` as the model to `/v1/chat/completions` with an API key:
+
+```bash
+curl https://nano-gpt.com/api/v1/chat/completions \
+  -H "Authorization: Bearer $NANOGPT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "x-team-id: 550e8400-e29b-41d4-a716-446655440000" \
+  -d '{
+    "model": "@router/support-bot",
+    "messages": [{"role": "user", "content": "Hello"}]
+  }'
+```
+
+A router only chooses the model. Allowed models, provider policy, privacy settings and pricing apply to the chosen model as usual. A router cannot be combined with `models`, and cannot be listed inside `models`.
+
+**Inference errors**:
+
+| Code | Status | Meaning |
+|------|--------|---------|
+| `invalid_router` | 400 | Bad slug, or combined with `models` |
+| `router_not_supported` | 400 | The request is not a direct Chat Completions API request |
+| `router_target_unavailable` | 400 | The chosen model is no longer available |
+| `router_not_found` | 404 | No such router, or the request does not bill to that team |
+| `router_unavailable` | 503 | Temporary lookup failure. Retry |
+
+---
+
+## OpenTelemetry Metric Export
+
+Send metrics for team-billed text completions to your own collector over OTLP/HTTP with JSON. This exports metrics only, not traces or logs. Prompts, responses and user identifiers are never included.
+
+**In the dashboard**: **Settings > API > OpenTelemetry export**.
+
+**Required Role**: Owner or Admin for all four operations.
+
+### Save the Export
+
+```
+PUT /api/teams/{teamUuid}/otel
+```
+
+**Request Body**:
+```json
+{
+  "endpoint": "https://collector.example.com/v1/metrics",
+  "preset": "gen_ai",
+  "disabled": [],
+  "names": {},
+  "header": "Authorization",
+  "secret": "Bearer YOUR_COLLECTOR_TOKEN"
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `endpoint` | string | Yes | The full public HTTPS metrics URL, without credentials, query or fragment |
+| `preset` | string | Yes | Name prefix: `gen_ai` or `nanogpt` |
+| `disabled` | string[] | Yes | Fields to leave out. Use `[]` to send everything. At least one metric must stay on |
+| `names` | object | Yes | Custom names by field. Use `{}` for the defaults |
+| `header` | string | Yes | `Authorization`, `DD-API-KEY` or `X-API-Key` |
+| `secret` | string\|null | No | The full header value, including `Bearer` if your collector needs it. Leave it out to keep the saved value. `null` removes it |
+
+**Fields**, with default names under the `gen_ai` preset:
+
+| Field | Default name | Type |
+|-------|--------------|------|
+| `requests` | `gen_ai.client.requests` | Sum |
+| `inputTokens` | `gen_ai.client.token.usage` with `gen_ai.token.type` = `input` | Histogram |
+| `outputTokens` | `gen_ai.client.token.usage` with `gen_ai.token.type` = `output` | Histogram |
+| `duration` | `gen_ai.client.operation.duration` | Histogram, seconds |
+| `ttft` | `gen_ai.client.operation.time_to_first_chunk` | Histogram, seconds |
+| `cost` | `gen_ai.client.cost` | Histogram, USD |
+| `operation` | `gen_ai.operation.name` | Attribute |
+| `model` | `gen_ai.request.model` | Attribute |
+| `outcome` | `gen_ai.operation.outcome` | Attribute: `succeeded`, `cancelled` or `failed` |
+
+**Response**:
+```json
+{
+  "config": {
+    "endpoint": "https://collector.example.com/v1/metrics",
+    "preset": "gen_ai",
+    "disabled": [],
+    "names": {},
+    "header": "Authorization",
+    "hasSecret": true
+  }
+}
+```
+
+The saved secret is never returned.
+
+**Errors**:
+- `409 NEW_SECRET_REQUIRED`: You changed `endpoint` or `header` while a secret is saved. Send a new `secret`, or `null`
+- `422 INVALID_DESTINATION`: The endpoint is not a public HTTPS address
+- `422 INVALID_INPUT`: Invalid settings
+
+### Read, Test and Remove the Export
+
+```
+GET /api/teams/{teamUuid}/otel
+POST /api/teams/{teamUuid}/otel
+DELETE /api/teams/{teamUuid}/otel
+```
+
+- `GET` returns the same `config` object, or `null` when no export is set.
+- `POST` sends one test payload with your enabled metrics to the saved endpoint. Send `Content-Type: application/json`. It returns `{ "ok": true }`, `409 NOT_CONFIGURED` or `502 UNREACHABLE`.
+- `DELETE` removes the export and returns `{ "config": null }`.
+
+### Delivery
+
+- Each completion is sent once with delta temporality. Delivery is best effort, without retries, so do not use it for billing. Use [Get Team Usage](#get-team-usage) for that.
+- Zero Data Retention and private requests are not exported. A team with ZDR-only turned on exports nothing.
+
+---
+
+## Single Sign-On and SCIM
+
+Members can sign in with your identity provider, and Microsoft Entra ID can remove people from the team when they leave your organization. Both are generally available to every team at no extra charge.
+
+Set these up in the dashboard under **Settings > Identity & access**. Changes there are made by the team owner and can ask you to confirm it's you. The SCIM endpoints below are the only part meant to be called by an outside system.
+
+### Supported Identity Providers
+
+| Provider | Sign-in | SCIM |
+|----------|---------|------|
+| Microsoft Entra ID | Yes | Yes |
+| Custom SAML | Yes | No |
+| Custom OIDC | Yes | No |
+
+### Set Up Single Sign-On
+
+1. **Domains**: Add your work email domain, publish the TXT record shown at `_nanogpt-verification.<your domain>`, then select **Check DNS**. A team can add up to 10 domains. Custom SAML and OIDC need a verified domain.
+2. **Single sign-on**: Add your provider's details, test the sign-in, then turn it on. For Microsoft Entra ID this is your directory (tenant) ID, and the person verifying needs the NanoGPT Connection administrator app role.
+3. **Add people automatically** (optional): People your provider authorizes join as Members on their first sign-in.
+4. **Require company sign-in** (optional): Members on your verified domains, and members already linked to company sign-in, must use your provider. The owner needs a NanoGPT passkey first, for emergency access. Team API keys need the owner's approval again after you turn this on.
+
+### Set Up SCIM
+
+SCIM needs Microsoft Entra ID sign-in to be on. The owner creates the token under **User provisioning** and pastes the tenant URL and token into the Entra provisioning settings.
+
+In the Entra attribute mappings, map `objectId` to `externalId` and use it as the first matching attribute. Turn off group provisioning.
+
+**What SCIM does**:
+- When someone is disabled or removed in Entra, they are removed from the team. Their Microsoft sign-in ends and their requests stop billing the team.
+- If NanoGPT created their account at their first Microsoft sign-in, it is also signed out everywhere and locked until they are turned back on in Entra.
+- The team owner is never removed.
+
+**What SCIM does not do**: It does not create NanoGPT accounts, add people to the team, change roles or sync groups. People join by invitation or on their first sign-in.
+
+**How people are matched**: By their Microsoft sign-in to the team, or by a NanoGPT recovery email that equals their Entra `userName`. Someone with neither is not found, so remove them from the team yourself.
+
+**Teams in an organization**: When several teams in an organization share one Microsoft directory, sign-in and SCIM are managed in one of those teams and apply to all of them. Disabling or removing someone in Entra removes them from every team in the organization, except teams they own.
+
+### SCIM Endpoints
+
+**Base URL**: `https://nano-gpt.com/api/teams/{teamUuid}/scim/v2`
+
+**Authentication**: `Authorization: Bearer nscim_...`. This is the token from **User provisioning**, not a NanoGPT API key or a browser session. Use the team UUID, not the numeric ID.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/Users` | List users. Supports `startIndex`, `count` (up to 100) and `filter` |
+| `POST` | `/Users` | Create a directory record. This does not add a team member |
+| `GET` | `/Users/{id}` | Read one user |
+| `PATCH` | `/Users/{id}` | Update a user. `active: false` removes them from the team |
+| `DELETE` | `/Users/{id}` | Remove the person from the team. An inactive record of their `externalId` is kept, so they cannot join again by signing in with Microsoft |
+| `GET` | `/Groups` | Always returns an empty list |
+
+**Supported attributes**: `userName`, `externalId`, `displayName` and `active`. Others are accepted and not stored. `externalId` must be the Entra object ID and cannot change later.
+
+**Supported filters**: `userName eq "..."` and `externalId eq "..."`.
+
+**Example**:
+```json
+{
+  "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+  "Operations": [
+    { "op": "replace", "path": "active", "value": false }
+  ]
+}
+```
+
+Errors use the SCIM error format, not the [team error format](#error-response-format):
+
+```json
+{
+  "schemas": ["urn:ietf:params:scim:api:messages:2.0:Error"],
+  "status": "401",
+  "detail": "A valid SCIM token is required."
+}
+```
+
+**Token rotation**: When you replace the token, the old one keeps working for one hour. If a token may have leaked, turn off directory sync instead. That stops every token at once.
+
+---
+
 ## Ownership
 
 ### Transfer Ownership
@@ -1317,6 +2093,16 @@ POST /api/teams/{teamUuid}/owner
 | Update team settings (`/settings`) | Yes | Yes | No |
 | View allowed models | Yes | Yes | Yes |
 | Update allowed models | Yes | Yes | No |
+| Request a model, view own requests | Yes | Yes | Yes |
+| Approve/reject model requests | Yes | Yes | No |
+| View provider policy | Yes | Yes | Yes |
+| Update or test provider policy | Yes | Yes | No |
+| View guardrail rules | Yes | Yes | Yes |
+| Manage or test guardrails, view events | Yes | Yes | No |
+| Manage saved routers | Yes | Yes | No |
+| Use saved routers | Yes | Yes | Yes |
+| Manage OpenTelemetry export | Yes | Yes | No |
+| Change single sign-on, domains and SCIM | Yes | No | No |
 | Transfer ownership | Yes | No | No |
 | View BYOK settings | Yes | Yes | Yes |
 | Update BYOK settings | Yes | Yes | No |
@@ -1331,13 +2117,4 @@ POST /api/teams/{teamUuid}/owner
 | Endpoint | Limit |
 |----------|-------|
 | `POST /api/teams/{teamUuid}/invite-link/email` | 5 emails per minute |
-
----
-
-## Webhooks (Coming Soon)
-
-Future webhook events:
-- `team.member.joined`
-- `team.member.removed`
-- `team.usage.limit_reached`
-- `team.status.changed`
+| `POST /api/teams/{teamUuid}/guardrails/test` | 20 requests per minute per team |
