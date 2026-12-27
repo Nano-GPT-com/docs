@@ -30,6 +30,12 @@ async function listMdxFiles(directory = '.') {
   return files;
 }
 
+function availableModels(payload) {
+  return new Map((payload?.data || [])
+    .filter(entry => typeof entry?.id === 'string' && entry.id.trim() && entry.available !== false)
+    .map(entry => [entry.id, entry]));
+}
+
 async function main() {
   const config = JSON.parse(await fs.readFile(DOCS_CONFIG_PATH, 'utf8'));
   const exampleModel = config?.variables?.[MODEL_VARIABLE];
@@ -39,7 +45,7 @@ async function main() {
   }
 
   const payload = await fetchJson(MODELS_URL);
-  const liveModels = new Map((payload?.data || []).map((entry) => [entry.id, entry]));
+  const liveModels = availableModels(payload);
   if (!liveModels.has(exampleModel)) {
     throw new Error(`docs.json ${MODEL_VARIABLE} is not in GET /api/v1/models: ${exampleModel}`);
   }
@@ -48,20 +54,36 @@ async function main() {
   const openApi = JSON.parse(openApiText);
   const textPaths = ['/v1/chat/completions', '/v1/completions', '/talk-to-gpt', '/v1/messages', '/v1/responses'];
   const exampleHosts = textPaths.map((path) => {
-    const pathItem = openApi.paths[path];
+    const pathItem = openApi.paths?.[path];
+    if (!pathItem?.post) throw new Error(`Missing OpenAPI POST ${path}`);
     const servers = pathItem?.post?.servers || pathItem?.servers || openApi.servers;
-    return [`OpenAPI text host for ${path}`, new URL(servers[0].url).origin];
+    const url = servers?.[0]?.url;
+    if (!URL.canParse(url) || new URL(url).pathname !== '/api') {
+      throw new Error(`OpenAPI POST ${path} requires a server URL with path /api`);
+    }
+    return [`OpenAPI text host for ${path}`, new URL(url).origin];
   });
   if (config.api?.baseUrl) exampleHosts.push(['Mintlify API host', new URL(config.api.baseUrl).origin]);
   const primaryOrigin = new URL(MODELS_URL).origin;
-  const checkedHosts = new Set([primaryOrigin]);
+  const catalogs = new Map([[primaryOrigin, liveModels]]);
+  async function catalogFor(origin) {
+    if (!catalogs.has(origin)) {
+      if (origin !== 'https://nano-gpt.com') throw new Error(`Unexpected model catalog host: ${origin}`);
+      catalogs.set(origin, availableModels(await fetchJson(`${origin}/api/v1/models`)));
+    }
+    return catalogs.get(origin);
+  }
   for (const [label, exampleHost] of exampleHosts) {
-    if (checkedHosts.has(exampleHost)) continue;
-    const hostCatalog = await fetchJson(`${exampleHost}/api/v1/models`);
-    if (!(hostCatalog?.data || []).some((entry) => entry.id === exampleModel)) {
+    if (!(await catalogFor(exampleHost)).has(exampleModel)) {
       throw new Error(`Canonical example model ${exampleModel} is unavailable on the ${label} ${exampleHost}`);
     }
-    checkedHosts.add(exampleHost);
+  }
+  const images = openApi.paths['/v1/images/generations'];
+  if (images) {
+    const servers = images.post?.servers || images.servers || openApi.servers;
+    if (servers?.[0]?.url !== 'https://api.nano-gpt.com') {
+      throw new Error('/v1/images/generations must default to https://api.nano-gpt.com');
+    }
   }
   if (!openApiText.includes(exampleModel)) {
     throw new Error(`${OPENAPI_PATH} does not contain the canonical example model: ${exampleModel}`);
@@ -83,9 +105,16 @@ async function main() {
 
   const staleFiles = [];
   const hardCodedCanonicalFiles = [];
-  const secondaryHostIds = new Map();
+  const unresolved = [];
   for (const filePath of await listMdxFiles()) {
     const content = await fs.readFile(filePath, 'utf8');
+    const frontmatter = content.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/)?.[1];
+    if (frontmatter) {
+      for (const binding of frontmatter.matchAll(/^[ \t]*openapi:\s*(['"]?)([a-z]+)\s+(\/[^\s'"]+)\1\s*(?:#.*)?$/gim)) {
+        const [, , method, path] = binding;
+        if (!openApi.paths[path]?.[method.toLowerCase()]) unresolved.push(`${filePath}: ${method} ${path}`);
+      }
+    }
     if (HAND_WRITTEN_MODEL_COUNT.test(content)) {
       throw new Error(`${filePath} writes a total model count by hand`);
     }
@@ -108,29 +137,39 @@ async function main() {
         }
       }
       for (const host of configuredHosts) {
-        if (host === primaryOrigin) continue;
-        if (!secondaryHostIds.has(host)) {
-          const hostCatalog = await fetchJson(`${host}/api/v1/models`);
-          secondaryHostIds.set(host, new Set((hostCatalog?.data || []).map((entry) => entry.id)));
-        }
-        if (!secondaryHostIds.get(host).has(exampleModel)) {
+        if (!(await catalogFor(host)).has(exampleModel)) {
           throw new Error(`${filePath} configures ${host}, which does not list ${exampleModel}`);
         }
       }
     }
   }
 
+  if (unresolved.length) throw new Error(`Unresolved OpenAPI bindings:\n${unresolved.join('\n')}`);
+
   // Updating the shared example ID must also update copied client cost metadata.
   for (const filePath of ['integrations/clawdbot.mdx', 'integrations/openclaw.mdx']) {
     const content = (await fs.readFile(filePath, 'utf8'))
       .replaceAll(EXPECTED_PLACEHOLDER, exampleModel);
-    for (const match of content.matchAll(/```json\n([\s\S]*?)```/g)) {
-      const config = JSON.parse(match[1]);
-      for (const model of config?.models?.providers?.nanogpt?.models || []) {
+    let validatedModelCount = 0;
+    for (const match of content.matchAll(/^[ \t]*```json(?:[ \t]+[^\r\n]*)?\r?\n([\s\S]*?)^[ \t]*```[ \t]*\r?$/gm)) {
+      const provider = JSON.parse(match[1])?.models?.providers?.nanogpt;
+      if (!provider) continue;
+      const host = provider.baseUrl === undefined ? primaryOrigin : new URL(provider.baseUrl).origin;
+      const catalog = await catalogFor(host);
+      for (const model of provider.models || []) {
         const liveModel = liveModels.get(model.id);
         if (!liveModel) throw new Error(`${filePath} configures an unavailable model: ${model.id}`);
+        if (!catalog.has(model.id)) throw new Error(`${filePath} configures ${host}, which does not list ${model.id}`);
         const pricing = liveModel.pricing;
-        if (!model.cost || !pricing) continue;
+        for (const [name, value] of Object.entries({ cost: model.cost, pricing })) {
+          if (!value || typeof value !== 'object' || Array.isArray(value)) {
+            throw new Error(`${filePath} ${model.id} requires a ${name} object`);
+          }
+        }
+        for (const key of ['prompt', 'completion', 'cacheReadInputPer1kTokens', 'cacheWriteInputPer1kTokens']) {
+          if (key.startsWith('cache') && pricing[key] === undefined) continue;
+          if (!Number.isFinite(pricing[key])) throw new Error(`${model.id} pricing.${key} must be finite`);
+        }
         const expected = {
           input: pricing.prompt,
           output: pricing.completion,
@@ -142,8 +181,10 @@ async function main() {
             throw new Error(`${filePath} ${model.id} cost.${field} must match the catalog rate ${value}`);
           }
         }
+        validatedModelCount++;
       }
     }
+    if (!validatedModelCount) throw new Error(`${filePath} has no NanoGPT models to validate`);
   }
 
   if (staleFiles.length > 0) {

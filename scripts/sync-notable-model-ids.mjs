@@ -29,7 +29,7 @@ function buildGeneratedLines(liveIds, familyConfig, exampleTextModel) {
   const rows = [];
 
   for (const family of familyConfig) {
-    const kept = family.ids.filter((id) => liveIds.has(id));
+    const kept = [...new Set(family.ids)].filter((id) => liveIds.has(id));
     if (kept.length === 0) {
       throw new Error(`No live IDs found for family "${family.label}"`);
     }
