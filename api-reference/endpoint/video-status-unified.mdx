@@ -47,14 +47,18 @@ def get_video_status(request_id: str, api_key: str) -> dict:
     return resp.json()
 
 def wait_for_video(request_id: str, api_key: str, max_attempts: int = 120, delay_s: int = 5) -> str:
-    for _ in range(max_attempts):
+    for i in range(max_attempts):
         payload = get_video_status(request_id, api_key)
         status = payload.get("data", {}).get("status")
         if status == "COMPLETED":
-            return payload["data"]["output"]["video"]["url"]
-        if status == "FAILED":
+            url = payload["data"]["output"]["video"]["url"]
+            if not isinstance(url, str) or not url.strip():
+                raise RuntimeError("Missing video URL")
+            return url
+        if status in ("FAILED", "CANCELED", "CANCELLED", "TIMED_OUT", "EXPIRED"):
             raise RuntimeError(payload.get("data", {}).get("error", "Video generation failed"))
-        time.sleep(delay_s)
+        if i + 1 < max_attempts:
+            time.sleep(delay_s)
     raise TimeoutError("Video generation timed out")
 ```
 
@@ -65,6 +69,7 @@ async function getVideoStatus(requestId, apiKey) {
   const url = new URL(`${BASE}/video/status`);
   url.searchParams.set('requestId', requestId);
   const res = await fetch(url, {
+    signal: AbortSignal.timeout(30000),
     headers: { 'x-api-key': apiKey }
   });
   if (!res.ok) throw new Error(`Status check failed: ${res.status}`);
@@ -75,32 +80,39 @@ export async function waitForVideo(requestId, apiKey, maxAttempts = 120, delayMs
   for (let i = 0; i < maxAttempts; i++) {
     const payload = await getVideoStatus(requestId, apiKey);
     const status = payload?.data?.status;
-    if (status === 'COMPLETED') return payload.data.output.video.url;
-    if (status === 'FAILED') throw new Error(payload?.data?.error || 'Video generation failed');
-    await new Promise((r) => setTimeout(r, delayMs));
+    if (status === 'COMPLETED') {
+      const url = payload.data.output?.video?.url;
+      if (typeof url !== 'string' || !url.trim()) throw new Error('Missing video URL');
+      return url;
+    }
+    if (['FAILED', 'CANCELED', 'CANCELLED', 'TIMED_OUT', 'EXPIRED'].includes(status)) throw new Error(payload?.data?.error || 'Video generation failed');
+    if (i + 1 < maxAttempts) await new Promise((r) => setTimeout(r, delayMs));
   }
   throw new Error('Video generation timed out');
 }
 ```
 
 ```bash cURL
-# Single status check
-curl -s "https://api.nano-gpt.com/api/video/status?requestId=vid_m1abc123def456" \
-  -H "x-api-key: YOUR_API_KEY" | jq .
-
-# Poll until complete (~10 minutes max)
+# Poll an existing job in Bash. Only a completed result with a URL exits zero.
+: "${RUN_ID:?Set RUN_ID to the saved runId}"
 for i in {1..120}; do
-  RESP=$(curl -s "https://api.nano-gpt.com/api/video/status?requestId=vid_m1abc123def456" -H "x-api-key: YOUR_API_KEY")
-  STATUS=$(echo "$RESP" | jq -r '.data.status // empty')
-  echo "Attempt $i: status=$STATUS"
-  if [ "$STATUS" = "COMPLETED" ]; then
-    echo "$RESP" | jq .
-    VIDEO_URL=$(echo "$RESP" | jq -r '.data.output.video.url')
-    echo "Video URL: $VIDEO_URL"
-    break
-  fi
-  sleep 5
+  RESP=$(curl -fsS --max-time 30 -G "https://api.nano-gpt.com/api/video/status" \
+    -H "x-api-key: YOUR_API_KEY" \
+    --data-urlencode "requestId=$RUN_ID") || exit 1
+  STATUS=$(jq -er '.data.status | ascii_upcase' <<<"$RESP") || exit 1
+  case "$STATUS" in
+    COMPLETED)
+      jq -er '.data.output.video.url | strings | select(test("[^[:space:]]"))' <<<"$RESP" || exit 1
+      exit 0 ;;
+    QUEUED|IN_QUEUE|PENDING|IN_PROGRESS|PROCESSING)
+      if [ "$i" -lt 120 ]; then sleep 5; fi ;;
+    *)
+      echo "Job $RUN_ID stopped with status $STATUS" >&2
+      exit 1 ;;
+  esac
 done
+echo "Polling expired for $RUN_ID. Check this job again later." >&2
+exit 2
 ```
 
 </CodeGroup>

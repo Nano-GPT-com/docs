@@ -146,7 +146,9 @@ curl -X POST https://api.nano-gpt.com/api/transcribe \
 
 ## Advanced Features - Speaker Diarization
 
-Use Elevenlabs-STT for speaker identification (asynchronous processing):
+Use Elevenlabs-STT for speaker identification (asynchronous processing).
+
+Save the job ticket. A timeout does not cancel the job. Resume with `POST /api/transcribe/status` using the same `runId`. If submission timed out before you received an ID, check your usage before submitting again.
 
 <CodeGroup>
 
@@ -171,40 +173,44 @@ def transcribe_with_speakers(audio_url):
     response = requests.post(
         "https://api.nano-gpt.com/api/transcribe",
         headers=headers,
-        json=data
+        json=data, timeout=60, allow_redirects=False
     )
-    
-    if response.status_code == 202:
-        job_data = response.json()
-        
-        # Poll for results
-        status_data = {
-            "runId": job_data['runId'],
-            "cost": job_data.get('cost'),
-            "paymentSource": job_data.get('paymentSource'),
-            "isApiRequest": True
-        }
-        
-        while True:
-            status_response = requests.post(
-                "https://api.nano-gpt.com/api/transcribe/status",
-                headers=headers,
-                json=status_data
-            )
-            
-            result = status_response.json()
-            if result.get('status') == 'completed':
-                return result
-            elif result.get('status') == 'failed':
-                raise Exception(f"Transcription failed: {result.get('error')}")
-            
+    response.raise_for_status()
+    if response.status_code != 202:
+        raise RuntimeError(f"Expected a queued job, got HTTP {response.status_code}")
+    return wait_for_speakers(response.json(), headers)
+
+def wait_for_speakers(job_data, headers):
+    run_id = job_data.get("runId")
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise ValueError("Missing transcription runId")
+    print(f"Transcription runId: {run_id}")
+    status_data = {key: job_data.get(key) for key in (
+        "runId", "cost", "paymentSource", "fileName", "fileSize", "chargedDuration", "diarize"
+    )}
+    status_data["isApiRequest"] = True
+    max_attempts = 60
+    for attempt in range(max_attempts):
+        response = requests.post(
+            "https://api.nano-gpt.com/api/transcribe/status", headers=headers,
+            json=status_data, timeout=30
+        )
+        response.raise_for_status()
+        result = response.json()
+        detail = result.get("data") or result
+        status = str(detail.get("status")).upper()
+        if status == "FAILED":
+            raise RuntimeError(f"Transcription {run_id} failed: {detail.get('error')}")
+        if result.get("status") == "completed" and isinstance(result.get("transcription"), str):
+            return result
+        if status not in ("IN_QUEUE", "QUEUED", "PENDING", "PROCESSING", "IN_PROGRESS"):
+            raise RuntimeError(f"Unexpected transcription status for {run_id}: {status}")
+        if attempt + 1 < max_attempts:
             time.sleep(5)
+    raise TimeoutError(f"Polling expired for {run_id}. Check the same job later.")
 
 result = transcribe_with_speakers("https://example.com/meeting.mp3")
-
-# Access speaker segments
-for segment in result['diarization']['segments']:
-    print(f"{segment['speaker']}: {segment['text']}")
+print(result["transcription"])  # Includes speaker labels
 ```
 
 </CodeGroup>
@@ -265,25 +271,6 @@ Final response (when completed):
 {
   "status": "completed",
   "transcription": "Speaker 1: Hello everyone. Speaker 2: Hi there!",
-  "metadata": { ... },
-  "diarization": {
-    "segments": [
-      {
-        "speaker": "Speaker 1",
-        "text": "Hello everyone",
-        "start": 0.5,
-        "end": 1.5
-      }
-    ]
-  },
-  "words": [
-    {
-      "text": "Hello",
-      "start": 0.5,
-      "end": 0.9,
-      "type": "word",
-      "speaker_id": "speaker_0"
-    }
-  ]
+  "metadata": { "model": "Elevenlabs-STT" }
 }
 ``` 

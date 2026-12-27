@@ -65,7 +65,7 @@ def transcribe_file(file_path, model="Whisper-Large-V3", language="auto"):
             f"{BASE_URL}/transcribe",
             headers=headers,
             files=files,
-            data=data
+            data=data, timeout=60, allow_redirects=False
         )
         
         if response.status_code == 200:
@@ -106,7 +106,7 @@ def transcribe_url(audio_url, model="Whisper-Large-V3", language="auto"):
     response = requests.post(
         f"{BASE_URL}/transcribe",
         headers=headers,
-        json=data
+        json=data, timeout=60, allow_redirects=False
     )
     
     if response.status_code == 200:
@@ -126,8 +126,14 @@ print("Transcription:", result['transcription'])
 
 Identify and label different speakers in conversations:
 
+Save the job ticket. A timeout does not cancel the job. Resume with `POST /api/transcribe/status` using the same `runId`. If submission timed out before you received an ID, check your usage before submitting again.
+
 ```python
+import requests
 import time
+
+BASE_URL = "https://api.nano-gpt.com/api"
+API_KEY = "YOUR_API_KEY"
 
 def transcribe_with_diarization(audio_url):
     """
@@ -150,7 +156,7 @@ def transcribe_with_diarization(audio_url):
     response = requests.post(
         f"{BASE_URL}/transcribe",
         headers=headers,
-        json=data
+        json=data, timeout=60, allow_redirects=False
     )
     
     if response.status_code == 202:
@@ -168,39 +174,33 @@ def poll_for_results(job_data):
         "Content-Type": "application/json"
     }
     
-    status_data = {
-        "runId": job_data['runId'],
-        "cost": job_data.get('cost'),
-        "paymentSource": job_data.get('paymentSource'),
-        "isApiRequest": True,
-        "fileName": job_data.get('fileName'),
-        "fileSize": job_data.get('fileSize'),
-        "chargedDuration": job_data.get('chargedDuration'),
-        "diarize": job_data.get('diarize', False)
-    }
-    
+    run_id = job_data.get("runId")
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise ValueError("Missing transcription runId")
+    print(f"Transcription runId: {run_id}")
+    status_data = {key: job_data.get(key) for key in (
+        "runId", "cost", "paymentSource", "fileName", "fileSize", "chargedDuration", "diarize"
+    )}
+    status_data["isApiRequest"] = True
     max_attempts = 60
     for attempt in range(max_attempts):
-        print(f"Checking status... (attempt {attempt + 1}/{max_attempts})")
-        
         response = requests.post(
-            f"{BASE_URL}/transcribe/status",
-            headers=headers,
-            json=status_data
+            f"{BASE_URL}/transcribe/status", headers=headers,
+            json=status_data, timeout=30
         )
-        
-        if response.status_code == 200:
-            result = response.json()
-            status = result.get('status')
-            
-            if status == 'completed':
-                return result
-            elif status == 'failed':
-                raise Exception(f"Transcription failed: {result.get('error')}")
-        
-        time.sleep(5)  # Wait 5 seconds before next check
-    
-    raise Exception("Transcription timed out")
+        response.raise_for_status()
+        result = response.json()
+        detail = result.get("data") or result
+        status = str(detail.get("status")).upper()
+        if status == "FAILED":
+            raise RuntimeError(f"Transcription {run_id} failed: {detail.get('error')}")
+        if result.get("status") == "completed" and isinstance(result.get("transcription"), str):
+            return result
+        if status not in ("IN_QUEUE", "QUEUED", "PENDING", "PROCESSING", "IN_PROGRESS"):
+            raise RuntimeError(f"Unexpected transcription status for {run_id}: {status}")
+        if attempt + 1 < max_attempts:
+            time.sleep(5)
+    raise TimeoutError(f"Polling expired for {run_id}. Check the same job later.")
 
 # Example usage
 conversation_url = "https://example.com/meeting-recording.mp3"
@@ -208,19 +208,7 @@ try:
     result = transcribe_with_diarization(conversation_url)
     
     print("Full Transcription:", result['transcription'])
-    print("\nSpeaker Breakdown:")
-    
-    if 'diarization' in result:
-        for segment in result['diarization']['segments']:
-            print(f"{segment['speaker']} ({segment['start']}-{segment['end']}s): {segment['text']}")
-    
-    # Word-level timestamps
-    if 'words' in result:
-        print("\nWord-level timestamps:")
-        for word in result['words'][:10]:  # Show first 10 words
-            if word['type'] == 'word':
-                print(f"'{word['text']}' at {word['start']}-{word['end']}s")
-                
+    # Speaker labels are part of the transcription.
 except Exception as e:
     print(f"Error: {e}")
 ```
@@ -292,7 +280,7 @@ for result in results:
 
 ## Complete Class Implementation
 
-Here's a complete transcriber class with error handling and retry logic:
+Here's a complete transcriber class with error handling and bounded status polling:
 
 ```python
 import requests
@@ -336,7 +324,7 @@ class NanoGPTTranscriber:
             f"{self.base_url}/transcribe",
             headers=headers,
             files=files,
-            data=data
+            data=data, timeout=60, allow_redirects=False
         )
         
         return self._handle_response(response)
@@ -354,7 +342,7 @@ class NanoGPTTranscriber:
         response = requests.post(
             f"{self.base_url}/transcribe",
             headers=headers,
-            json=data
+            json=data, timeout=60, allow_redirects=False
         )
         
         return self._handle_response(response)
@@ -396,36 +384,34 @@ class NanoGPTTranscriber:
             "Content-Type": "application/json"
         }
         
-        status_data = {
-            "runId": job_data['runId'],
-            "cost": job_data.get('cost'),
-            "paymentSource": job_data.get('paymentSource'),
-            "isApiRequest": True,
-            "fileName": job_data.get('fileName'),
-            "fileSize": job_data.get('fileSize'),
-            "chargedDuration": job_data.get('chargedDuration'),
-            "diarize": job_data.get('diarize', False)
-        }
-        
+        run_id = job_data.get("runId")
+        if not isinstance(run_id, str) or not run_id.strip():
+            raise ValueError("Missing transcription runId")
+        print(f"Transcription runId: {run_id}")
+        status_data = {key: job_data.get(key) for key in (
+            "runId", "cost", "paymentSource", "fileName", "fileSize", "chargedDuration", "diarize"
+        )}
+        status_data["isApiRequest"] = True
         max_attempts = 60
         for attempt in range(max_attempts):
-            time.sleep(5)
-            
             response = requests.post(
-                f"{self.base_url}/transcribe/status",
-                headers=headers,
-                json=status_data
+                f"{self.base_url}/transcribe/status", headers=headers,
+                json=status_data, timeout=30
             )
-            
-            if response.status_code == 200:
-                result = response.json()
-                if result.get('status') == 'completed':
-                    return result
-                elif result.get('status') == 'failed':
-                    raise Exception(f"Transcription failed: {result.get('error')}")
-        
-        raise Exception("Transcription timed out")
-    
+            response.raise_for_status()
+            result = response.json()
+            detail = result.get("data") or result
+            status = str(detail.get("status")).upper()
+            if status == "FAILED":
+                raise RuntimeError(f"Transcription {run_id} failed: {detail.get('error')}")
+            if result.get("status") == "completed" and isinstance(result.get("transcription"), str):
+                return result
+            if status not in ("IN_QUEUE", "QUEUED", "PENDING", "PROCESSING", "IN_PROGRESS"):
+                raise RuntimeError(f"Unexpected transcription status for {run_id}: {status}")
+            if attempt + 1 < max_attempts:
+                time.sleep(5)
+        raise TimeoutError(f"Polling expired for {run_id}. Check the same job later.")
+
     def format_diarization(self, result):
         """Format transcription with speaker labels"""
         if 'diarization' in result and 'segments' in result['diarization']:

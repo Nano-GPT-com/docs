@@ -312,7 +312,7 @@ Seedance 1.5 Pro Extend (`bytedance-seedance-v1.5-pro-extend`) has retired. New 
 ### Response Fields
 - `runId`: NanoGPT job ID used for polling (format `vid_...`)
 - `id`: Alias for `runId` (same value)
-- `status`: Always "pending" for initial response
+- `status`: "pending" for queued jobs. A job that finishes immediately can return `video_url` or `output.video.url`
 - `model`: The model used for generation
 - `cost`: Estimated/pre-charged cost
 - `paymentSource`: "USD" or "XNO"
@@ -338,7 +338,9 @@ API-key requests can send a `callback_url` to get a signed notification when the
 
 ## Polling for Status
 
-After receiving a `runId`, poll the status endpoint until completion.
+Submit each paid request once. If submission times out, check your usage before starting another job. Save each `runId` as soon as it arrives. A polling timeout means you stopped waiting, and the job may still finish. Resume only the status check with the same ID.
+
+The JavaScript examples below use these helpers with a same-origin proxy. Authenticate callers and add the API key on the server for both submission and polling.
 
 ### Status Endpoint
 ```
@@ -348,32 +350,41 @@ You can send `requestId` or `runId`; no model parameter is required.
 
 ### Polling Example
 ```javascript
-async function pollVideoStatus(runId) {
-  const maxAttempts = 120; // ~10 minutes total
-  const delayMs = 5000; // 5 seconds (max ~10 minutes)
-
-  for (let i = 0; i < maxAttempts; i++) {
-    // Send the API key that submitted the job: another account's job, or no key, answers 404.
-    const response = await fetch(
-      `/api/video/status?requestId=${runId}`,
-      { headers: { 'x-api-key': 'YOUR_API_KEY' } }
-    );
-    if (!response.ok) {
-      throw new Error(`Status check failed: ${response.status}`);
-    }
-    const result = await response.json();
-
-    if (result.data.status === 'COMPLETED') {
-      return result.data.output.video.url;
-    } else if (result.data.status === 'FAILED') {
-      throw new Error(result.data.error || 'Video generation failed');
-    }
-
-    // Wait before next poll
-    await new Promise((resolve) => setTimeout(resolve, delayMs));
+async function readVideoSubmission(response) {
+  if (!response.ok) throw new Error(`Submission failed: ${response.status}`);
+  const result = await response.json();
+  const status = result.status?.toUpperCase();
+  if (status && !['PENDING', 'QUEUED', 'IN_PROGRESS', 'COMPLETED'].includes(status)) {
+    throw new Error(result.error || status);
   }
+  const url = result.video_url || result.output?.video?.url;
+  if (typeof url === 'string' && url.trim()) return { url };
+  const { runId } = result;
+  if (typeof runId !== 'string' || !runId.trim()) throw new Error('Missing video runId');
+  console.log('Save this video runId:', runId);
+  return { runId };
+}
 
-  throw new Error('Video generation timed out');
+async function pollVideoStatus(runId) {
+  if (typeof runId !== 'string' || !runId.trim()) throw new Error('Missing video runId');
+  const query = new URLSearchParams({ requestId: runId });
+  for (let i = 0; i < 120; i++) {
+    const response = await fetch(`/api/video/status?${query}`, {
+      signal: AbortSignal.timeout(30000)
+    });
+    if (!response.ok) throw new Error(`Status check for ${runId} failed: ${response.status}`);
+    const { data } = await response.json();
+    if (data.status === 'COMPLETED') {
+      const url = data.output?.video?.url;
+      if (typeof url !== 'string' || !url.trim()) throw new Error('Missing video URL');
+      return url;
+    }
+    if (!['QUEUED', 'IN_PROGRESS', 'PENDING', 'IN_QUEUE', 'PROCESSING'].includes(data.status)) {
+      throw new Error(data.error || `Video ${runId}: ${data.status}`);
+    }
+    if (i < 119) await new Promise(resolve => setTimeout(resolve, 5000));
+  }
+  throw new Error(`Polling expired for ${runId}. Check the same job later.`);
 }
 ```
 
@@ -464,42 +475,53 @@ The submit + poll flow works the same regardless of how you supply the image: im
 ### Example 1: Text-to-Video with cURL
 ```bash
 # 1) Submit
-RUN_ID=$(curl -s -X POST https://api.nano-gpt.com/api/generate-video \
+SUBMISSION=$(curl -fsS --max-time 60 -X POST https://api.nano-gpt.com/api/generate-video \
   -H "x-api-key: YOUR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
     "model": "kling-video-v2",
     "prompt": "A cat playing piano in a jazz club",
     "duration": "5"
-  }' | jq -r '.runId')
-
+  }') || exit 1
+# Only accept a URL from a successful, finished response.
+jq -e '(.status // "pending" | ascii_downcase) as $s |
+  ["pending","queued","in_progress","completed"] | index($s) != null' <<<"$SUBMISSION" >/dev/null || exit 1
+URL=$(jq -r '(.video_url // .output.video.url) | strings | select(test("[^[:space:]]"))' <<<"$SUBMISSION") || exit 1
+if [ -n "$URL" ]; then echo "$URL"; exit 0; fi
+RUN_ID=$(jq -er '.runId | strings | select(test("[^[:space:]]"))' <<<"$SUBMISSION") || exit 1
 echo "Run ID: $RUN_ID"
+```
 
-# 2) Poll status (max ~10 minutes)
+For a queued job, run this Bash script with the saved `RUN_ID`. If it expires, rerun only this block.
+
+```bash
+# Poll an existing job in Bash. Only a completed result with a URL exits zero.
+: "${RUN_ID:?Set RUN_ID to the saved runId}"
 for i in {1..120}; do
-  RESP=$(curl -s "https://api.nano-gpt.com/api/video/status?requestId=$RUN_ID" \
-    -H "x-api-key: YOUR_API_KEY")
-  STATUS=$(echo "$RESP" | jq -r '.data.status // empty')
-  echo "Attempt $i: status=$STATUS"
-  if [ "$STATUS" = "COMPLETED" ]; then
-    echo "Completed response:"
-    echo "$RESP" | jq .
-    VIDEO_URL=$(echo "$RESP" | jq -r '.data.output.video.url')
-    echo "Video URL: $VIDEO_URL"
-    break
-  fi
-  sleep 5
+  RESP=$(curl -fsS --max-time 30 -G "https://api.nano-gpt.com/api/video/status" \
+    -H "x-api-key: YOUR_API_KEY" \
+    --data-urlencode "requestId=$RUN_ID") || exit 1
+  STATUS=$(jq -er '.data.status | ascii_upcase' <<<"$RESP") || exit 1
+  case "$STATUS" in
+    COMPLETED)
+      jq -er '.data.output.video.url | strings | select(test("[^[:space:]]"))' <<<"$RESP" || exit 1
+      exit 0 ;;
+    QUEUED|IN_QUEUE|PENDING|IN_PROGRESS|PROCESSING)
+      if [ "$i" -lt 120 ]; then sleep 5; fi ;;
+    *)
+      echo "Job $RUN_ID stopped with status $STATUS" >&2
+      exit 1 ;;
+  esac
 done
-
-# Download when ready
-# curl -L "$VIDEO_URL" -o output.mp4
+echo "Polling expired for $RUN_ID. Check this job again later." >&2
+exit 2
 ```
 
 ### Example 2: Image-to-Video with cURL
 
 #### Base64 input
 ```bash
-RUN_ID=$(curl -s -X POST https://api.nano-gpt.com/api/generate-video \
+SUBMISSION=$(curl -fsS --max-time 60 -X POST https://api.nano-gpt.com/api/generate-video \
   -H "x-api-key: YOUR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -508,12 +530,19 @@ RUN_ID=$(curl -s -X POST https://api.nano-gpt.com/api/generate-video \
     "imageDataUrl": "data:image/jpeg;base64,/9j/4AAQ...",
     "duration": "5",
     "aspect_ratio": "16:9"
-  }' | jq -r '.runId')
+  }') || exit 1
+# Only accept a URL from a successful, finished response.
+jq -e '(.status // "pending" | ascii_downcase) as $s |
+  ["pending","queued","in_progress","completed"] | index($s) != null' <<<"$SUBMISSION" >/dev/null || exit 1
+URL=$(jq -r '(.video_url // .output.video.url) | strings | select(test("[^[:space:]]"))' <<<"$SUBMISSION") || exit 1
+if [ -n "$URL" ]; then echo "$URL"; exit 0; fi
+RUN_ID=$(jq -er '.runId | strings | select(test("[^[:space:]]"))' <<<"$SUBMISSION") || exit 1
+echo "Run ID: $RUN_ID"
 ```
 
 #### Public URL input
 ```bash
-RUN_ID=$(curl -s -X POST https://api.nano-gpt.com/api/generate-video \
+SUBMISSION=$(curl -fsS --max-time 60 -X POST https://api.nano-gpt.com/api/generate-video \
   -H "x-api-key: YOUR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -522,7 +551,14 @@ RUN_ID=$(curl -s -X POST https://api.nano-gpt.com/api/generate-video \
     "imageUrl": "https://images.unsplash.com/photo-1504196606672-aef5c9cefc92?w=1024",
     "duration": "5",
     "aspect_ratio": "16:9"
-  }' | jq -r '.runId')
+  }') || exit 1
+# Only accept a URL from a successful, finished response.
+jq -e '(.status // "pending" | ascii_downcase) as $s |
+  ["pending","queued","in_progress","completed"] | index($s) != null' <<<"$SUBMISSION" >/dev/null || exit 1
+URL=$(jq -r '(.video_url // .output.video.url) | strings | select(test("[^[:space:]]"))' <<<"$SUBMISSION") || exit 1
+if [ -n "$URL" ]; then echo "$URL"; exit 0; fi
+RUN_ID=$(jq -er '.runId | strings | select(test("[^[:space:]]"))' <<<"$SUBMISSION") || exit 1
+echo "Run ID: $RUN_ID"
 ```
 
 Use the same polling loop from Example 1 to monitor either request.
@@ -544,10 +580,9 @@ async function generateVideo(imageFile) {
   const imageDataUrl = await imageToBase64(imageFile);
   
   const response = await fetch('/api/generate-video', {
-    method: 'POST',
+    method: 'POST', signal: AbortSignal.timeout(60000), redirect: 'error',
     headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': 'YOUR_API_KEY'
+      'Content-Type': 'application/json'
     },
     body: JSON.stringify({
       model: 'kling-v21-pro',
@@ -558,14 +593,8 @@ async function generateVideo(imageFile) {
     })
   });
   
-  const result = await response.json();
-  console.log('Video generation started:', result.runId);
-  
-  // 3. Poll for completion
-  const videoUrl = await pollVideoStatus(result.runId);
-  console.log('Video ready:', videoUrl);
-  
-  return videoUrl;
+  const job = await readVideoSubmission(response);
+  return job.url || pollVideoStatus(job.runId);
 }
 ```
 
@@ -573,10 +602,9 @@ async function generateVideo(imageFile) {
 ```javascript
 async function generateVideoFromUrl(imageUrl) {
   const response = await fetch('/api/generate-video', {
-    method: 'POST',
+    method: 'POST', signal: AbortSignal.timeout(60000), redirect: 'error',
     headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': 'YOUR_API_KEY'
+      'Content-Type': 'application/json'
     },
     body: JSON.stringify({
       model: 'kling-v21-pro',
@@ -587,9 +615,8 @@ async function generateVideoFromUrl(imageUrl) {
     })
   });
 
-  const result = await response.json();
-  const videoUrl = await pollVideoStatus(result.runId);
-  return videoUrl;
+  const job = await readVideoSubmission(response);
+  return job.url || pollVideoStatus(job.runId);
 }
 ```
 
@@ -602,7 +629,20 @@ import requests
 API_URL = "https://api.nano-gpt.com/api/generate-video"
 API_KEY = "YOUR_API_KEY"
 
-def submit_image_to_video(image_path: str) -> str:
+def read_video_submission(response):
+    response.raise_for_status()
+    result = response.json()
+    if result.get("status", "pending").lower() not in ("pending", "queued", "in_progress", "completed"):
+        raise RuntimeError(result.get("error") or "Video generation failed")
+    url = result.get("video_url") or result.get("output", {}).get("video", {}).get("url")
+    if isinstance(url, str) and url.strip():
+        return {"url": url}
+    run_id = result.get("runId")
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise ValueError("Missing video runId")
+    return {"runId": run_id}
+
+def submit_image_to_video(image_path: str) -> dict:
     with open(image_path, "rb") as image_file:
         encoded = base64.b64encode(image_file.read()).decode("utf-8")
 
@@ -620,14 +660,14 @@ def submit_image_to_video(image_path: str) -> str:
             "Content-Type": "application/json",
         },
         data=json.dumps(payload),
-        timeout=60,
+        timeout=60, allow_redirects=False,
     )
-    response.raise_for_status()
-    return response.json()["runId"]
+    return read_video_submission(response)
 ```
 
 ```python
-def submit_image_url(image_url: str) -> str:
+# Reuse the imports, API_URL, API_KEY and read_video_submission above.
+def submit_image_url(image_url: str) -> dict:
     payload = {
         "model": "kling-v21-pro",
         "prompt": "Animate this scene with a slow dolly zoom",
@@ -642,45 +682,26 @@ def submit_image_url(image_url: str) -> str:
             "Content-Type": "application/json",
         },
         data=json.dumps(payload),
-        timeout=60,
+        timeout=60, allow_redirects=False,
     )
-    response.raise_for_status()
-    return response.json()["runId"]
+    return read_video_submission(response)
 ```
 
-Reuse the polling helper from the JavaScript example (or your own status loop) to watch these run IDs until completion.
+Use `url` directly when present. Otherwise save `runId` and pass it to the [Python status helper](/api-reference/endpoint/video-status-unified).
 
 ### Example 5: Batch Processing
 ```javascript
 async function generateMultipleVideos(prompts) {
-  // Submit all requests
-  const requests = await Promise.all(
-    prompts.map(async (prompt) => {
-      const response = await fetch('/api/generate-video', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-api-key': 'YOUR_API_KEY'
-        },
-        body: JSON.stringify({
-          model: 'seedance-lite-video',
-          prompt: prompt,
-          duration: '5',
-          resolution: '720p'
-        })
-      });
-      return response.json();
-    })
-  );
-  
-  // Poll all statuses concurrently
-  const videos = await Promise.all(
-    requests.map(({ runId, model }) => 
-      pollVideoStatus(runId)
-    )
-  );
-  
-  return videos;
+  // Keep each outcome so one failure never triggers a batch resubmission.
+  return Promise.allSettled(prompts.map(async prompt => {
+    const response = await fetch('/api/generate-video', {
+      method: 'POST', signal: AbortSignal.timeout(60000), redirect: 'error',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: 'seedance-lite-video', prompt, duration: '5', resolution: '720p' })
+    });
+    const job = await readVideoSubmission(response);
+    return job.url || pollVideoStatus(job.runId);
+  }));
 }
 ```
 
@@ -706,10 +727,9 @@ async function generateVideoWithErrorHandling(params) {
   try {
     // Submit request
     const response = await fetch('/api/generate-video', {
-      method: 'POST',
+      method: 'POST', signal: AbortSignal.timeout(60000), redirect: 'error',
       headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': 'YOUR_API_KEY'
+        'Content-Type': 'application/json'
       },
       body: JSON.stringify(params)
     });
@@ -719,8 +739,7 @@ async function generateVideoWithErrorHandling(params) {
       
       // Handle specific error types
       if (response.status === 429 || error.error?.type === 'RATE_LIMITED') {
-        console.error('Rate limited, retry after delay');
-        // Implement exponential backoff
+        console.error('Submission rate limited');
       } else if (response.status === 402 || error.error?.type === 'INSUFFICIENT_BALANCE') {
         console.error('Insufficient balance');
         // Prompt user to add credits
@@ -732,14 +751,11 @@ async function generateVideoWithErrorHandling(params) {
       throw new Error(error.error?.message || error.error);
     }
     
-    const result = await response.json();
-    
-    // Poll for status with timeout
-    const videoUrl = await pollVideoStatus(result.runId);
-    return videoUrl;
+    const job = await readVideoSubmission(response);
+    return job.url || await pollVideoStatus(job.runId);
     
   } catch (error) {
-    console.error('Video generation failed:', error);
+    console.error('Video request or status check failed:', error);
     throw error;
   }
 }
@@ -792,7 +808,7 @@ Refunds are automatically issued when:
    - Show progress to users
 
 4. **Error Recovery**
-   - Implement retry logic for transient failures
+   - Retry transient failures only on status checks and downloads
    - Handle rate limits with exponential backoff
    - Provide clear error messages to users
 

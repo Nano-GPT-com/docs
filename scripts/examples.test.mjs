@@ -45,10 +45,10 @@ class Response:
         return {"audioUrl": "https://example.org/audio"}
     def raise_for_status(self):
         downloads.append(self)
-        if self.status_code != 200:
-            raise RuntimeError("download failed")
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
 
-def post(url, headers, json):
+def post(url, headers, json, **kwargs):
     assert "output_file" not in json
     ext = json.get("response_format") or ("wav" if json["model"] == "Kokoro-82m" else "mp3")
     recorded_formats.append(ext)
@@ -56,7 +56,7 @@ def post(url, headers, json):
         return Response("application/json; charset=utf-8")
     return Response("audio/" + ext, ext.encode())
 
-requests = SimpleNamespace(post=post, get=lambda url: Response("audio/mpeg", b"mp3"))
+requests = SimpleNamespace(post=post, get=lambda url, **kw: Response("audio/mpeg", b"mp3"))
 sys.modules["requests"] = requests
 
 def verify_files(count):
@@ -88,7 +88,7 @@ for mime, ext in [("wav", "wav"), ("mpeg", "mp3"), ("ogg", "opus"), ("opus", "op
 requests.post = lambda *a, **kw: Response("application/json")
 failed = Response("audio/mpeg")
 failed.status_code = 404
-requests.get = lambda url: failed
+requests.get = lambda url, **kw: failed
 try:
     text_to_speech("Test", output_file="missing.mp3")
     assert False
@@ -197,3 +197,232 @@ test('gzipFetch removes stale content length when compressing JSON', async () =>
   assert.equal(sent.headers.get('content-encoding'), 'gzip');
   assert.equal(gunzipSync(sent.body).toString(), body);
 });
+
+const jobs = `
+import time
+time.sleep = lambda seconds: None
+def reply(data, code=200):
+    response = Response("application/json")
+    response.json = lambda: data
+    response.status_code = code
+    return response
+
+ticket = {"status": "pending", "runId": "job1", "model": "Elevenlabs-Turbo-V2.5"}
+def fails(call, message):
+    try:
+        call()
+    except (RuntimeError, TimeoutError, ValueError) as error:
+        assert message in str(error), error
+    else:
+        raise AssertionError("Unexpected success")
+`;
+
+const classCode = ttsClass.split('# Usage examples')[0];
+
+test('TTS preserves the original timeout without repeating a paid submission', () => {
+  python(audio, jobs, classCode, snippet('text-to-speech', 'def robust_tts_request').split('# Usage')[0], `
+for phase in ("submit", "poll", "download"):
+    error = TimeoutError(phase)
+    posts = []
+    def submit(*a, **kw):
+        posts.append(kw)
+        if phase == "submit":
+            raise error
+        return reply(ticket if phase == "poll" else {"audioUrl": "https://example.org/audio"})
+    def get(url, **kw):
+        assert ("/tts/status" in url) == (phase == "poll")
+        raise error
+    requests.post, requests.get = submit, get
+    try:
+        robust_tts_request("Hi", model=ticket["model"], output_file="missing.mp3")
+        assert False
+    except TimeoutError as caught:
+        assert caught is error
+    assert len(posts) == 1 and not Path("missing.mp3").exists()
+`);
+});
+
+for (const [page, code, call] of [
+  ...['text-to-speech', 'endpoint/tts'].map(page => [page,
+    snippet(page, 'def text_to_speech').split(/# (Basic|Example) usage/)[0], 'text_to_speech']),
+  ['TTS class', classCode, 'NanoGPTTTS("offline").synthesize'],
+]) {
+  test(`${page} polls 200 and 202 tickets and stops on errors`, () => {
+    python(audio, jobs, code, `
+for code in (200, 202):
+    posts, polls = [], []
+    def submit(*a, **kw):
+        posts.append(kw)
+        return reply(ticket, code)
+    def get(url, **kw):
+        if url.endswith("/tts/status"):
+            assert kw["params"]["runId"] == "job1" and kw["params"]["model"] == ticket["model"]
+            polls.append(url)
+            return reply(ticket if len(polls) == 1 else {"status": "completed", "audioUrl": "https://example.org/audio"})
+        assert url == "https://example.org/audio" and "headers" not in kw
+        return Response("audio/mpeg", b"speech")
+    requests.post, requests.get = submit, get
+    synthesize = lambda: ${call}("Hi", model=ticket["model"], output_file="done.mp3")
+    synthesize()
+    assert len(posts) == 1 and len(polls) == 2 and Path("done.mp3").read_bytes() == b"speech"
+    requests.get = lambda *a, **kw: reply({"status": "error", "error": "rejected"})
+    fails(synthesize, "rejected")
+    requests.get = lambda *a, **kw: reply(ticket, 503)
+    fails(synthesize, "HTTP 503")
+    requests.get = lambda *a, **kw: reply(ticket)
+    fails(synthesize, "job1")
+    assert len(posts) == 4
+`);
+  });
+}
+
+function javascript(source, expression, fetch) {
+  return runInNewContext(`${source}\n${expression}`, {
+    fetch, URLSearchParams, AbortSignal, setTimeout: resolve => resolve(),
+  }, { timeout: 1000 });
+}
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+}
+
+for (const [page, name, call] of [
+  ['text-to-speech', 'submitThenPollTTS', 'submitThenPollTTS({text: "Hi"})'],
+  ['endpoint/tts', 'textToSpeech', 'submitTTS({text: "Hi"})'],
+]) {
+  test(`${page} JavaScript follows pending JSON on either success code`, async () => {
+    let source = snippet(page, `function ${name}`, 'javascript').split('// Usage')[0];
+    if (page === 'endpoint/tts') source += snippet(page, 'function submitTTS', 'javascript');
+    for (const status of [200, 202]) {
+      const calls = [];
+      const result = await javascript(source, call, (url, options) => {
+        calls.push(options.method || 'GET');
+        if (calls.length === 1) return json({ status: 'pending', runId: 'job1' }, status);
+        assert.match(url, /tts\/status\?runId=job1&model=Elevenlabs/);
+        return json(calls.length === 2 ? { status: 'pending' } : { status: 'completed', audioUrl: 'ready' });
+      });
+      assert.equal(result, 'ready');
+      assert.deepEqual(calls, ['POST', 'GET', 'GET']);
+    }
+    await assert.rejects(javascript(source, call, (_, options) => options.method === 'POST'
+      ? json({ status: 'pending', runId: 'job1' }) : json({}, 503)), /503/);
+  });
+}
+
+for (const [page, marker, end, call] of [
+  ['endpoint/transcribe', 'def transcribe_with_speakers', '\nresult =', 'transcribe_with_speakers("audio")'],
+  ['endpoint/transcribe-status', 'def wait_for_completion', '# Usage', 'wait_for_completion("job1", ticket)'],
+  ['speech-to-text', 'def transcribe_with_diarization', '# Example usage', 'transcribe_with_diarization("audio")'],
+  ['speech-to-text', 'class NanoGPTTranscriber', '# Usage examples', 'NanoGPTTranscriber("offline").transcribe(audio_url="audio")'],
+]) {
+  test(`${marker} recognizes nested failures and top-level completion`, () => {
+    python(audio, jobs, snippet(page, marker).split(end)[0], `
+for failed in (True, False):
+    posts, polls = [], []
+    def submit(url, **kw):
+        if url.endswith("/transcribe"):
+            posts.append(url)
+            return reply(ticket, 202)
+        assert url.endswith("/transcribe/status") and kw["json"]["runId"] == "job1"
+        polls.append(url)
+        assert len(polls) <= 2
+        if len(polls) == 1:
+            return reply({"data": {"status": "IN_PROGRESS"}})
+        if failed:
+            return reply({"data": {"status": "FAILED", "error": "No speech"}})
+        return reply({"status": "completed", "transcription": "Speaker 1: Hi"})
+    requests.post = submit
+    call = lambda: ${call}
+    if failed:
+        fails(call, "No speech")
+    else:
+        assert call()["transcription"] == "Speaker 1: Hi"
+    assert len(posts) == ${page === 'endpoint/transcribe-status' ? 0 : 1} and len(polls) == 2
+`);
+  });
+}
+
+test('JavaScript transcription stops immediately on nested FAILED', async () => {
+  const source = snippet('endpoint/transcribe-status', 'function waitForCompletion', 'javascript').split('// Usage')[0];
+  let polls = 0;
+  await assert.rejects(javascript(source, 'waitForCompletion("job1", {})', (url, options) => {
+    assert.ok(url.endsWith('/transcribe/status'));
+    assert.equal(JSON.parse(options.body).runId, 'job1');
+    return json({ data: ++polls === 1 ? { status: 'IN_PROGRESS' } : { status: 'FAILED', error: 'No speech' } });
+  }), /No speech/);
+  assert.equal(polls, 2);
+});
+
+for (const page of ['video-generation', 'endpoint/video-status', 'endpoint/video-status-unified', 'endpoint/tts-status']) {
+  test(`${page} Bash reports failure and expiry with nonzero exits`, () => {
+    const source = snippet(page, '# Poll an existing job', 'bash');
+    const tts = page === 'endpoint/tts-status';
+    function poll(status, expected, fail = false) {
+      const body = tts ? { status, audioUrl: 'ready' } : { data: { status, output: { video: { url: 'ready' } } } };
+      const result = spawnSync('bash', ['-c', `
+        curl() {
+          [[ "$*" == *"=job1"* && "$*" == *"/status"* && "$*" == *"-f"* ]] || return 42
+          echo poll >&2
+          ${fail ? 'return 22' : 'echo "$BODY"'}
+        }
+        sleep() { :; }
+        ${source}
+      `], { encoding: 'utf8', timeout: 15000, env: { PATH: process.env.PATH, BODY: JSON.stringify(body), RUN_ID: 'job1', MODEL: 'example' } });
+      assert.ifError(result.error);
+      assert.equal(result.status, expected, result.stderr);
+      assert.equal(result.stdout.trim(), expected === 0 ? 'ready' : '');
+      assert.equal(result.stderr.match(/^poll$/gm)?.length, expected === 2 ? (tts ? 60 : 120) : 1);
+      if (expected === 2) assert.match(result.stderr, /expired.*job1/);
+    }
+    poll(tts ? 'pending' : 'IN_PROGRESS', 2);
+    poll(tts ? 'error' : 'FAILED', 1);
+    poll(tts ? 'completed' : 'COMPLETED', 0);
+    poll('COMPLETED', 1, true);
+  });
+}
+
+test('video submission checks HTTP, immediate results and job IDs before polling', async () => {
+  const source = snippet('video-generation', 'function pollVideoStatus', 'javascript')
+    + snippet('video-generation', 'function generateVideoFromUrl', 'javascript');
+  async function generate(body, status = 200) {
+    let posts = 0;
+    try {
+      return await javascript(source, 'generateVideoFromUrl("image")', (url, options) => {
+        if (options.method === 'POST') {
+          posts++;
+          return json(body, status);
+        }
+        assert.match(url, /requestId=job1/);
+        return json({ data: { status: 'IN_PROGRESS' } });
+      });
+    } finally {
+      assert.equal(posts, 1);
+    }
+  }
+  assert.equal(await generate({ video_url: 'ready' }), 'ready');
+  await assert.rejects(generate({ runId: 'job1' }, 500), /500/);
+  await assert.rejects(generate({ runId: ' ' }), /Missing/);
+  await assert.rejects(generate({ runId: 'job1' }, 202), /expired.*job1/);
+});
+
+for (const marker of ['# 1) Submit', '"imageDataUrl": "data:image/jpeg;base64,/9j/4AAQ...', '"imageUrl": "https://images.unsplash.com/photo-1504196606672-aef5c9cefc92?w=1024"']) {
+  test(`video Bash submission validates the ticket for ${marker.split(':')[0]}`, () => {
+    const source = snippet('video-generation', marker, 'bash');
+    for (const [body, expected] of [
+      [{ status: 'pending', runId: 'job1' }, 'Run ID: job1'],
+      [{ status: 'completed', video_url: 'ready' }, 'ready'],
+      [{ status: 'FAILED', runId: 'job1' }, ''],
+      [{ runId: ' ' }, ''],
+      [null, ''],
+    ]) {
+      const result = spawnSync('bash', ['-c', `
+        curl() { echo submit >&2; [[ "$BODY" != null ]] || return 28; echo "$BODY"; }
+        ${source}
+      `], { encoding: 'utf8', timeout: 5000, env: { PATH: process.env.PATH, BODY: JSON.stringify(body) } });
+      assert.ifError(result.error);
+      assert.equal(result.status, expected ? 0 : 1, result.stderr);
+      assert.equal(result.stdout.trim(), expected);
+      assert.equal(result.stderr.trim(), 'submit');
+    }
+  });
+}

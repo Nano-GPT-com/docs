@@ -11,6 +11,8 @@ Check the status of an asynchronous transcription job (Elevenlabs-STT). Poll thi
 
 This endpoint is used with the Elevenlabs-STT model which processes transcriptions asynchronously. After submitting a transcription job, you'll receive a `runId` that you use to check the status.
 
+Save the job ticket. A timeout does not cancel the job. Resume with `POST /api/transcribe/status` using the same `runId`. If submission timed out before you received an ID, check your usage before submitting again.
+
 <CodeGroup>
 
 ```python Python
@@ -37,25 +39,29 @@ def check_transcription_status(run_id, job_data):
     response = requests.post(
         "https://api.nano-gpt.com/api/transcribe/status",
         headers=headers,
-        json=status_data
+        json=status_data, timeout=30
     )
     
+    response.raise_for_status()
     return response.json()
 
 def wait_for_completion(run_id, job_data, max_attempts=60):
+    if not isinstance(run_id, str) or not run_id.strip():
+        raise ValueError("Missing transcription runId")
+    print(f"Transcription runId: {run_id}")
     for attempt in range(max_attempts):
         result = check_transcription_status(run_id, job_data)
-        status = result.get('status')
-        
-        if status == 'completed':
+        detail = result.get("data") or result
+        status = str(detail.get("status")).upper()
+        if status == "FAILED":
+            raise RuntimeError(f"Transcription {run_id} failed: {detail.get('error')}")
+        if result.get("status") == "completed" and isinstance(result.get("transcription"), str):
             return result
-        elif status == 'failed':
-            raise Exception(f"Transcription failed: {result.get('error')}")
-        
-        print(f"Status: {status} (attempt {attempt + 1}/{max_attempts})")
-        time.sleep(5)
-    
-    raise Exception("Transcription timed out")
+        if status not in ("IN_QUEUE", "QUEUED", "PENDING", "PROCESSING", "IN_PROGRESS"):
+            raise RuntimeError(f"Unexpected transcription status for {run_id}: {status}")
+        if attempt + 1 < max_attempts:
+            time.sleep(5)
+    raise TimeoutError(f"Polling expired for {run_id}. Check the same job later.")
 
 # Usage
 job_data = {"runId": "abc123", "cost": 0.075, "paymentSource": "USD"}
@@ -66,7 +72,7 @@ print(result['transcription'])
 ```javascript JavaScript
 async function checkTranscriptionStatus(runId, jobData) {
     const response = await fetch('https://api.nano-gpt.com/api/transcribe/status', {
-        method: 'POST',
+        method: 'POST', signal: AbortSignal.timeout(30000),
         headers: {
             'x-api-key': 'YOUR_API_KEY',
             'Content-Type': 'application/json'
@@ -83,25 +89,24 @@ async function checkTranscriptionStatus(runId, jobData) {
         })
     });
     
-    return await response.json();
+    if (!response.ok) throw new Error(`Status check for ${runId} failed: ${response.status}`);
+    return response.json();
 }
 
 async function waitForCompletion(runId, jobData, maxAttempts = 60) {
+    if (typeof runId !== 'string' || !runId.trim()) throw new Error('Missing transcription runId');
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const result = await checkTranscriptionStatus(runId, jobData);
-        const status = result.status;
-        
-        if (status === 'completed') {
-            return result;
-        } else if (status === 'failed') {
-            throw new Error(`Transcription failed: ${result.error}`);
+        const detail = result.data ?? result;
+        const status = detail.status?.toUpperCase();
+        if (status === 'FAILED') throw new Error(`Transcription ${runId} failed: ${detail.error}`);
+        if (result.status === 'completed' && typeof result.transcription === 'string') return result;
+        if (!['IN_QUEUE', 'QUEUED', 'PENDING', 'PROCESSING', 'IN_PROGRESS'].includes(status)) {
+            throw new Error(`Unexpected transcription status for ${runId}: ${status}`);
         }
-        
-        console.log(`Status: ${status} (attempt ${attempt + 1}/${maxAttempts})`);
-        await new Promise(resolve => setTimeout(resolve, 5000));
+        if (attempt + 1 < maxAttempts) await new Promise(resolve => setTimeout(resolve, 5000));
     }
-    
-    throw new Error('Transcription timed out');
+    throw new Error(`Polling expired for ${runId}. Check the same job later.`);
 }
 
 // Usage
@@ -131,10 +136,9 @@ curl -X POST https://api.nano-gpt.com/api/transcribe/status \
 
 ## Status Values
 
-- **`pending`**: Job is queued for processing
-- **`processing`**: Transcription is in progress
-- **`completed`**: Transcription finished successfully
-- **`failed`**: Transcription failed (check error field)
+- `data.status` of `IN_QUEUE` or `IN_PROGRESS` means the job is pending.
+- Top-level `status: "completed"` includes the transcription with speaker labels when requested.
+- `data.status` of `FAILED` ends polling. Read `data.error` and `data.code`.
 
 ## Response Examples
 
@@ -142,7 +146,7 @@ curl -X POST https://api.nano-gpt.com/api/transcribe/status \
 
 ```json
 {
-  "status": "processing"
+  "data": { "status": "IN_PROGRESS" }
 }
 ```
 
@@ -161,25 +165,6 @@ curl -X POST https://api.nano-gpt.com/api/transcribe/status \
     "cost": 0.075,
     "currency": "USD",
     "model": "Elevenlabs-STT"
-  },
-  "words": [
-    {
-      "text": "Hello",
-      "start": 0.5,
-      "end": 0.9,
-      "type": "word",
-      "speaker_id": "speaker_0"
-    }
-  ],
-  "diarization": {
-    "segments": [
-      {
-        "speaker": "Speaker 1",
-        "text": "Hello everyone",
-        "start": 0.5,
-        "end": 1.5
-      }
-    ]
   }
 }
 ```
@@ -188,7 +173,10 @@ curl -X POST https://api.nano-gpt.com/api/transcribe/status \
 
 ```json
 {
-  "status": "failed",
-  "error": "Audio file could not be processed"
+  "data": {
+    "status": "FAILED",
+    "error": "No speech detected in audio",
+    "code": "TRANSCRIPTION_NO_SPEECH"
+  }
 }
 ``` 

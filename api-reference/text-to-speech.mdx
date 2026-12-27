@@ -98,7 +98,7 @@ x-api-key: YOUR_API_KEY
 ## Synchronous vs Asynchronous
 
 - Synchronous: `POST /v1/audio/speech` returns audio bytes directly. Best for UI playback and short prompts. See `api-reference/endpoint/speech.mdx`.
-- Asynchronous: `POST /tts` returns a ticket; poll `GET /tts/status` for completion. Best for long audio, batch jobs, and webhook workflows.
+- Asynchronous: `POST /tts` can return a pending ticket with HTTP 200 or 202; poll `GET /tts/status` for completion. Best for long audio, batch jobs, and webhook workflows.
 
 | Aspect        | v1/audio/speech (sync) | TTS job flow (async) |
 |---------------|-----------------------|----------------------|
@@ -111,8 +111,39 @@ x-api-key: YOUR_API_KEY
 
 ### Simple TTS Request
 
+Submit once. A timeout can mean the server accepted a paid job but the reply was lost. Check your usage before submitting again. If you have a ticket, save it and resume only the [status check](/api-reference/endpoint/tts-status). If a download fails, retry the audio URL.
+
 ```python
 import requests
+import time
+
+def resolve_audio(ticket, headers, model):
+    """Resolve a JSON response without ever submitting another job."""
+    status = ticket.get("status")
+    if status in (None, "completed") and ticket.get("audioUrl"):
+        return ticket
+    run_id = ticket.get("runId")
+    if status not in (None, "pending") or not isinstance(run_id, str) or not run_id.strip():
+        raise RuntimeError(ticket.get("error") or "Expected audioUrl or a pending runId")
+
+    params = {"runId": run_id, "model": ticket.get("model") or model}
+    for key in ("cost", "paymentSource", "isApiRequest"):
+        if key in ticket:
+            params[key] = str(ticket[key]).lower() if key == "isApiRequest" else ticket[key]
+    print(f"Keep this TTS ticket: {run_id}, {params['model']}")
+    for attempt in range(60):
+        response = requests.get("https://api.nano-gpt.com/api/tts/status",
+                                headers=headers, params=params, timeout=30)
+        response.raise_for_status()
+        data = response.json()
+        if data.get("status") == "completed" and data.get("audioUrl"):
+            return data
+        if data.get("status") != "pending":
+            raise RuntimeError(data.get("error") or f"Invalid TTS result for {run_id}")
+        if attempt < 59:
+            time.sleep(3)
+    raise TimeoutError(f"Polling expired for {run_id}. Check the same ticket later.")
+
 
 BASE_URL = "https://api.nano-gpt.com/api"
 API_KEY = "YOUR_API_KEY"
@@ -140,15 +171,16 @@ def text_to_speech(text, model="Kokoro-82m", voice=None, output_file=None, **kwa
     response = requests.post(
         f"{BASE_URL}/tts",
         headers=headers,
-        json=payload
+        json=payload, timeout=60, allow_redirects=False
     )
     
-    if response.status_code != 200:
+    if response.status_code not in (200, 202):
         raise Exception(f"Error: {response.status_code} - {response.text}")
 
     audio_response = response
-    if "application/json" in response.headers.get("content-type", "").lower():
-        audio_response = requests.get(response.json()["audioUrl"])
+    if response.status_code == 202 or "application/json" in response.headers.get("content-type", "").lower():
+        data = resolve_audio(response.json(), headers, model)
+        audio_response = requests.get(data["audioUrl"], timeout=60)
         audio_response.raise_for_status()
 
     if output_file is None:
@@ -181,41 +213,54 @@ except Exception as e:
 
 ## Async Status & Polling
 
-Some TTS models (e.g., Elevenlabs family) run asynchronously. If `POST /api/tts` returns HTTP 202 with `status: "pending"`, poll `GET /api/tts/status?runId=...&model=...` until you receive `status: "completed"` with an `audioUrl`.
+Some TTS models (e.g., Elevenlabs family) run asynchronously. If `POST /api/tts` returns HTTP 200 or 202 with `status: "pending"`, poll `GET /api/tts/status?runId=...&model=...` until you receive `status: "completed"` with an `audioUrl`.
 
 See endpoint details in `GET /api/tts/status`.
 
 <CodeGroup>
 
 ```javascript JavaScript
-async function submitThenPollTTS({ text, model = 'Elevenlabs-Turbo-V2.5', voice = 'Rachel' }) {
-  const submit = await fetch('https://api.nano-gpt.com/api/tts', {
-    method: 'POST',
-    headers: { 'x-api-key': 'YOUR_API_KEY', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text, model, voice })
-  });
-
-  if (submit.status !== 202) {
-    if (!submit.ok) throw new Error('TTS request failed');
-    const ct = submit.headers.get('content-type') || '';
-    if (ct.includes('application/json')) return (await submit.json()).audioUrl;
-    const blob = await submit.blob();
-    return URL.createObjectURL(blob);
+async function pollTTSStatus(ticket, model, headers) {
+  const { runId, status, audioUrl } = ticket;
+  if ((!status || status === 'completed') && audioUrl) return ticket;
+  if ((status && status !== 'pending') || typeof runId !== 'string' || !runId.trim()) {
+    throw new Error(ticket.error || 'Expected audioUrl or a pending runId');
   }
 
-  const ticket = await submit.json();
-  const maxAttempts = 60, delayMs = 3000;
-  for (let i = 0; i < maxAttempts; i++) {
-    const qs = new URLSearchParams({ runId: ticket.runId, model: ticket.model });
+  const qs = new URLSearchParams({ runId, model: ticket.model || model });
+  for (const key of ['cost', 'paymentSource', 'isApiRequest']) {
+    if (ticket[key] != null) qs.set(key, String(ticket[key]));
+  }
+  console.log('Keep this TTS ticket:', runId, qs.get('model'));
+  for (let i = 0; i < 60; i++) {
     const res = await fetch(`https://api.nano-gpt.com/api/tts/status?${qs}`, {
-      headers: { 'x-api-key': 'YOUR_API_KEY' }
+      headers, signal: AbortSignal.timeout(30000)
     });
+    if (!res.ok) throw new Error(`Status check for ${runId} failed: ${res.status}`);
     const data = await res.json();
-    if (data.status === 'completed' && data.audioUrl) return data.audioUrl;
-    if (data.status === 'error') throw new Error(data.error || 'TTS generation failed');
-    await new Promise(r => setTimeout(r, delayMs));
+    if (data.status === 'completed' && data.audioUrl) return data;
+    if (data.status !== 'pending') throw new Error(data.error || 'Invalid TTS result');
+    if (i < 59) await new Promise(resolve => setTimeout(resolve, 3000));
   }
-  throw new Error('Polling timeout');
+  throw new Error(`Polling expired for ${runId}. Check the same ticket later.`);
+}
+
+async function submitThenPollTTS({ text, model = 'Elevenlabs-Turbo-V2.5', voice = 'Rachel' }) {
+  const payload = { text, model, voice };
+  const headers = { 'x-api-key': 'YOUR_API_KEY', 'Content-Type': 'application/json' };
+  const res = await fetch('https://api.nano-gpt.com/api/tts', {
+    method: 'POST', headers, body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(60000), redirect: 'error'
+  });
+  if (!res.ok) throw new Error(`TTS request failed: ${res.status}`);
+  const mime = res.headers.get('content-type') || '';
+  if (res.status === 202 || mime.toLowerCase().includes('application/json')) {
+    const data = await pollTTSStatus(await res.json(), payload.model, headers);
+    return data.audioUrl;
+  }
+  const audioBlob = await res.blob();
+  const url = URL.createObjectURL(audioBlob);
+  return url;
 }
 ```
 
@@ -416,6 +461,35 @@ Here's a comprehensive TTS class with all model support:
 
 ```python
 import requests
+import time
+
+def resolve_audio(ticket, headers, model):
+    """Resolve a JSON response without ever submitting another job."""
+    status = ticket.get("status")
+    if status in (None, "completed") and ticket.get("audioUrl"):
+        return ticket
+    run_id = ticket.get("runId")
+    if status not in (None, "pending") or not isinstance(run_id, str) or not run_id.strip():
+        raise RuntimeError(ticket.get("error") or "Expected audioUrl or a pending runId")
+
+    params = {"runId": run_id, "model": ticket.get("model") or model}
+    for key in ("cost", "paymentSource", "isApiRequest"):
+        if key in ticket:
+            params[key] = str(ticket[key]).lower() if key == "isApiRequest" else ticket[key]
+    print(f"Keep this TTS ticket: {run_id}, {params['model']}")
+    for attempt in range(60):
+        response = requests.get("https://api.nano-gpt.com/api/tts/status",
+                                headers=headers, params=params, timeout=30)
+        response.raise_for_status()
+        data = response.json()
+        if data.get("status") == "completed" and data.get("audioUrl"):
+            return data
+        if data.get("status") != "pending":
+            raise RuntimeError(data.get("error") or f"Invalid TTS result for {run_id}")
+        if attempt < 59:
+            time.sleep(3)
+    raise TimeoutError(f"Polling expired for {run_id}. Check the same ticket later.")
+
 
 class NanoGPTTTS:
     def __init__(self, api_key):
@@ -483,10 +557,10 @@ class NanoGPTTTS:
         response = requests.post(
             f"{self.base_url}/tts",
             headers=headers,
-            json=payload
+            json=payload, timeout=60, allow_redirects=False
         )
         
-        if response.status_code == 200:
+        if response.status_code in (200, 202):
             return self._handle_response(response, model, output_file)
         else:
             self._handle_error(response)
@@ -543,11 +617,11 @@ class NanoGPTTTS:
     def _handle_response(self, response, model, output_file):
         """Handle different response types"""
         content_type = response.headers.get("content-type", "").lower()
-        if "application/json" in content_type:
-            data = response.json()
+        if response.status_code == 202 or "application/json" in content_type:
+            data = resolve_audio(response.json(), {"x-api-key": self.api_key}, model)
             if not output_file:
                 return data
-            audio_response = requests.get(data["audioUrl"])
+            audio_response = requests.get(data["audioUrl"], timeout=60)
             audio_response.raise_for_status()
             audio_data = audio_response.content
         else:
@@ -745,52 +819,24 @@ print("Storytelling voices for OpenAI:", suggest_voice("storytelling", "tts-1"))
 
 ## Error Handling and Troubleshooting
 
-```python
-import time
-from requests.exceptions import RequestException
+A submission timeout leaves the outcome unknown. A polling timeout means you stopped waiting. The job may still finish. Keep the original exception and use the saved ticket to check status later.
 
-def robust_tts_request(text, model="Kokoro-82m", max_retries=3, **kwargs):
-    """
-    TTS request with retry logic and comprehensive error handling
-    """
+```python
+# Use NanoGPTTTS from the class example above.
+def robust_tts_request(text, model="Kokoro-82m", **kwargs):
     tts = NanoGPTTTS("YOUR_API_KEY")
-    
-    for attempt in range(max_retries):
-        try:
-            return tts.synthesize(text, model, **kwargs)
-            
-        except ValueError as e:
-            # Parameter errors - don't retry
-            print(f"Parameter error: {e}")
-            break
-            
-        except RequestException as e:
-            if attempt < max_retries - 1:
-                wait_time = 2 ** attempt  # Exponential backoff
-                print(f"Network error (attempt {attempt + 1}): {e}")
-                print(f"Retrying in {wait_time} seconds...")
-                time.sleep(wait_time)
-            else:
-                print(f"Max retries exceeded: {e}")
-                
-        except Exception as e:
-            print(f"Unexpected error: {e}")
-            break
-    
-    return None
+    return tts.synthesize(text, model, **kwargs)
 
 # Usage with error handling
-result = robust_tts_request(
-    "This request will retry on network errors.",
-    model="Elevenlabs-Turbo-V2.5",
-    voice="Rachel",
-    output_file="robust_output.mp3"
-)
-
-if result:
-    print("TTS generation successful!")
-else:
-    print("TTS generation failed after all retries.")
+try:
+    result = robust_tts_request(
+        "Submit this once.", model="Elevenlabs-Turbo-V2.5",
+        voice="Rachel", output_file="speech.mp3"
+    )
+except (requests.exceptions.Timeout, TimeoutError):
+    print("Check the existing job or your usage before starting another generation.")
+    raise
+print("Saved", result["local_file"])
 ```
 
 ## Pricing Summary

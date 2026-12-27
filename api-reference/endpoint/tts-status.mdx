@@ -5,7 +5,7 @@ api: 'GET https://api.nano-gpt.com/api/tts/status'
 
 ## Overview
 
-Poll the status of an asynchronous text-to-speech (TTS) job. Use the `runId` and `model` values returned by `POST /api/tts` when the initial response is `202` with `status: "pending"`.
+Poll the status of an asynchronous text-to-speech (TTS) job. Use the `runId` and `model` values returned by `POST /api/tts` when the initial response is `200` or `202` with `status: "pending"`.
 
 For low‑latency, synchronous TTS without polling, use [Speech](/api-reference/endpoint/speech) (POST `/v1/audio/speech`).
 
@@ -36,7 +36,7 @@ def get_tts_status(run_id: str, model: str, api_key: str, *, cost=None, payment_
     if payment_source:
         params["paymentSource"] = str(payment_source)
     if isinstance(is_api_request, bool):
-        params["isApiRequest"] = str(is_api_request)
+        params["isApiRequest"] = str(is_api_request).lower()
 
     resp = requests.get(
         f"{BASE}/tts/status",
@@ -55,10 +55,11 @@ def wait_for_tts(run_id: str, model: str, api_key: str, *, cost=None, payment_so
 
         if status == "completed" and data.get("audioUrl"):
             return data["audioUrl"]
-        if status == "error":
+        if status != "pending":
             raise RuntimeError(data.get("error", "TTS generation failed"))
 
-        time.sleep(delay_s)
+        if attempt + 1 < max_attempts:
+            time.sleep(delay_s)
 
     raise TimeoutError("Polling timeout")
 ```
@@ -73,6 +74,7 @@ async function getTTSStatus({ runId, model, cost, paymentSource, isApiRequest = 
   if (typeof isApiRequest === 'boolean') qs.set('isApiRequest', String(isApiRequest));
 
   const res = await fetch(`${BASE}/tts/status?${qs.toString()}`, {
+    signal: AbortSignal.timeout(30000),
     headers: { 'x-api-key': apiKey }
   });
   if (!res.ok) {
@@ -86,33 +88,34 @@ export async function waitForTTS(ticket, apiKey, maxAttempts = 60, delayMs = 300
   for (let i = 0; i < maxAttempts; i++) {
     const data = await getTTSStatus(ticket, apiKey);
     if (data.status === 'completed' && data.audioUrl) return data.audioUrl;
-    if (data.status === 'error') throw new Error(data.error || 'TTS generation failed');
-    await new Promise(r => setTimeout(r, delayMs));
+    if (data.status !== 'pending') throw new Error(data.error || 'TTS generation failed');
+    if (i + 1 < maxAttempts) await new Promise(r => setTimeout(r, delayMs));
   }
   throw new Error('Polling timeout');
 }
 ```
 
 ```bash cURL
-# Single status check
-curl -s "https://api.nano-gpt.com/api/tts/status?runId=RUN_ID&model=Elevenlabs-Turbo-V2.5&cost=0.0050388&paymentSource=USD&isApiRequest=true" \
-  -H "x-api-key: YOUR_API_KEY" | jq .
-
-# Simple poll (every 3s, 3 minutes max)
+# Poll an existing job in Bash. Only a completed result with a URL exits zero.
+: "${RUN_ID:?Set RUN_ID to the saved runId}"
 for i in {1..60}; do
-  RESP=$(curl -s "https://api.nano-gpt.com/api/tts/status?runId=RUN_ID&model=Elevenlabs-Turbo-V2.5" -H "x-api-key: YOUR_API_KEY")
-  STATUS=$(echo "$RESP" | jq -r '.status // empty')
-  echo "Attempt $i: status=$STATUS"
-  if [ "$STATUS" = "completed" ]; then
-    echo "$RESP" | jq .
-    break
-  fi
-  if [ "$STATUS" = "error" ]; then
-    echo "$RESP" | jq .
-    exit 1
-  fi
-  sleep 3
+  RESP=$(curl -fsS --max-time 30 -G "https://api.nano-gpt.com/api/tts/status" \
+    -H "x-api-key: YOUR_API_KEY" \
+    --data-urlencode "runId=$RUN_ID" --data-urlencode "model=${MODEL:?Set MODEL to the submitted model}") || exit 1
+  STATUS=$(jq -er '.status | ascii_upcase' <<<"$RESP") || exit 1
+  case "$STATUS" in
+    COMPLETED)
+      jq -er '.audioUrl | strings | select(test("[^[:space:]]"))' <<<"$RESP" || exit 1
+      exit 0 ;;
+    PENDING)
+      if [ "$i" -lt 60 ]; then sleep 3; fi ;;
+    *)
+      echo "Job $RUN_ID stopped with status $STATUS" >&2
+      exit 1 ;;
+  esac
 done
+echo "Polling expired for $RUN_ID. Check this job again later." >&2
+exit 2
 ```
 
 </CodeGroup>
@@ -161,6 +164,6 @@ done
 
 ### Notes
 
-- For Elevenlabs‑family async models (e.g., `Elevenlabs-Turbo-V2.5`, `Elevenlabs-V3`) you will always poll this endpoint until it returns `completed`.
+- For Elevenlabs‑family async models (e.g., `Elevenlabs-Turbo-V2.5`, `Elevenlabs-V3`) you can resume polling with the same ticket if your wait expires. Stop on `error` or `completed`.
 - When the job completes, the response includes an `audioUrl` you can download or play in the browser.
 - If available, include `cost`, `paymentSource`, and `isApiRequest` from the original ticket while polling to improve refund handling.
