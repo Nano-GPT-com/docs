@@ -48,6 +48,9 @@ jobs:
           npm --prefix "$RUNNER_TEMP/docs-ci-deps" install --no-audit --no-fund ajv@8.20.0
           NODE_PATH="$RUNNER_TEMP/docs-ci-deps/node_modules" node --test scripts/api-contract.test.mjs
 
+      - name: Execute audio, retrieval and compression examples offline
+        run: node --test scripts/examples.test.mjs
+
       - name: Install quickstart fixture dependencies
         run: python -m pip install openai==2.8.1 httpx==0.28.1
 

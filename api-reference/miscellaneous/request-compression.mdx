@@ -64,7 +64,10 @@ echo '{"model":"{{example-text-model}}","messages":[{"role":"user","content":"He
 ```python requests
 import gzip
 import json
+import os
 import requests
+
+API_KEY = os.environ["NANOGPT_API_KEY"]
 
 payload = {
     "model": "{{example-text-model}}",
@@ -84,9 +87,12 @@ response = requests.post(
 
 ```python OpenAI SDK
 import gzip
+import os
 
 import httpx
 from openai import OpenAI
+
+API_KEY = os.environ["NANOGPT_API_KEY"]
 
 
 class GzipJsonTransport(httpx.BaseTransport):
@@ -111,8 +117,12 @@ class GzipJsonTransport(httpx.BaseTransport):
                 request.url,
                 headers=headers,
                 content=gzip.compress(body),
+                extensions=request.extensions,
             )
         return self._inner.handle_request(request)
+
+    def close(self) -> None:
+        self._inner.close()
 
 
 client = OpenAI(
@@ -166,6 +176,7 @@ const gzipFetch = async (url, init = {}) => {
     contentType.includes("json") &&
     !headers.has("content-encoding")
   ) {
+    headers.delete("content-length");
     headers.set("content-encoding", "gzip");
     return fetch(url, { ...init, headers, body: gzipSync(Buffer.from(init.body)) });
   }

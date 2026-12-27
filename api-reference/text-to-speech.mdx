@@ -113,12 +113,11 @@ x-api-key: YOUR_API_KEY
 
 ```python
 import requests
-import json
 
 BASE_URL = "https://api.nano-gpt.com/api"
 API_KEY = "YOUR_API_KEY"
 
-def text_to_speech(text, model="Kokoro-82m", voice=None, **kwargs):
+def text_to_speech(text, model="Kokoro-82m", voice=None, output_file=None, **kwargs):
     """
     Convert text to speech using NanoGPT TTS API
     """
@@ -144,29 +143,28 @@ def text_to_speech(text, model="Kokoro-82m", voice=None, **kwargs):
         json=payload
     )
     
-    if response.status_code == 200:
-        # Check if response is JSON or binary
-        content_type = response.headers.get('content-type', '')
-        
-        if 'application/json' in content_type:
-            # JSON response with audio URL
-            data = response.json()
-            print(f"Audio URL: {data['audioUrl']}")
-            
-            # Download the audio file
-            audio_response = requests.get(data['audioUrl'])
-            with open('output.wav', 'wb') as f:
-                f.write(audio_response.content)
-                
-        else:
-            # Binary audio data (OpenAI models)
-            with open('output.mp3', 'wb') as f:
-                f.write(response.content)
-                
-        print("Audio saved successfully!")
-        return response
-    else:
+    if response.status_code != 200:
         raise Exception(f"Error: {response.status_code} - {response.text}")
+
+    audio_response = response
+    if "application/json" in response.headers.get("content-type", "").lower():
+        audio_response = requests.get(response.json()["audioUrl"])
+        audio_response.raise_for_status()
+
+    if output_file is None:
+        mime = audio_response.headers.get("content-type", "").split(";")[0].strip().lower()
+        extensions = {
+            "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3",
+            "audio/mp3": "mp3", "audio/ogg": "opus", "audio/opus": "opus",
+            "audio/flac": "flac", "audio/aac": "aac",
+        }
+        default = "wav" if model == "Kokoro-82m" else "mp3"
+        ext = extensions.get(mime) or kwargs.get("response_format") or default
+        output_file = f"output.{ext}"
+
+    with open(output_file, "wb") as f:
+        f.write(audio_response.content)
+    return output_file
 
 # Example usage
 try:
@@ -261,15 +259,14 @@ def generate_multilingual_samples():
     
     for i, sample in enumerate(samples):
         try:
-            response = text_to_speech(
+            filename = text_to_speech(
                 text=sample["text"],
                 model="Kokoro-82m",
                 voice=sample["voice"],
-                speed=1.0
+                speed=1.0,
+                output_file=f"sample_{i+1}_{sample['lang'].lower()}.wav"
             )
             
-            # Save with descriptive filename
-            filename = f"sample_{i+1}_{sample['lang'].lower()}.wav"
             print(f"Generated {sample['lang']} sample: {filename}")
             
         except Exception as e:
@@ -284,7 +281,7 @@ generate_multilingual_samples()
 Elevenlabs offers advanced voice control options:
 
 ```python
-def generate_with_voice_controls(text, voice="Rachel", **controls):
+def generate_with_voice_controls(text, voice="Rachel", output_file=None, **controls):
     """
     Generate speech with advanced voice controls
     """
@@ -292,6 +289,7 @@ def generate_with_voice_controls(text, voice="Rachel", **controls):
         text=text,
         model="Elevenlabs-Turbo-V2.5",
         voice=voice,
+        output_file=output_file,
         speed=controls.get("speed", 1.0),
         stability=controls.get("stability", 0.5),
         similarity_boost=controls.get("similarity_boost", 0.75),
@@ -319,6 +317,7 @@ for i, example in enumerate(examples):
         response = generate_with_voice_controls(
             text=example["text"],
             voice="Rachel",
+            output_file=f"style_{i+1}.mp3",
             **example["controls"]
         )
         print(f"Generated style example {i+1}")
@@ -341,7 +340,7 @@ ELEVENLABS_VOICES = [
 OpenAI models support various audio formats and voice instructions:
 
 ```python
-def generate_openai_tts(text, model="tts-1", **options):
+def generate_openai_tts(text, model="tts-1", output_file=None, **options):
     """
     Generate speech using OpenAI models with format options
     """
@@ -349,6 +348,7 @@ def generate_openai_tts(text, model="tts-1", **options):
         text=text,
         model=model,
         voice=options.get("voice", "nova"),
+        output_file=output_file,
         speed=options.get("speed", 1.0),
         response_format=options.get("response_format", "mp3"),
         instructions=options.get("instructions")
@@ -370,6 +370,7 @@ for fmt in formats_demo:
             text=text,
             model="tts-1-hd",
             voice="nova",
+            output_file=f"format.{fmt['format']}",
             response_format=fmt["format"]
         )
         print(f"Generated {fmt['format'].upper()} format: {fmt['desc']}")
@@ -392,12 +393,13 @@ instruction_examples = [
     }
 ]
 
-for example in instruction_examples:
+for i, example in enumerate(instruction_examples):
     try:
         response = generate_openai_tts(
             text=example["text"],
             model="gpt-4o-mini-tts",  # Supports instructions
             voice="alloy",
+            output_file=f"instruction_{i+1}.mp3",
             instructions=example["instructions"]
         )
         print(f"Generated with instructions: {example['instructions'][:50]}...")
@@ -414,8 +416,6 @@ Here's a comprehensive TTS class with all model support:
 
 ```python
 import requests
-import json
-from pathlib import Path
 
 class NanoGPTTTS:
     def __init__(self, api_key):
@@ -429,7 +429,7 @@ class NanoGPTTTS:
                 "max_chars": 10000,
                 "supports_speed": True,
                 "output_format": "wav",
-                "binary_response": False
+                "binary_response": True
             },
             "Elevenlabs-Turbo-V2.5": {
                 "cost_per_1k": 0.102,
@@ -542,32 +542,25 @@ class NanoGPTTTS:
     
     def _handle_response(self, response, model, output_file):
         """Handle different response types"""
-        model_config = self.model_info[model]
-        
-        if model_config.get("binary_response"):
-            # Binary audio data (OpenAI models)
-            audio_data = response.content
-            
-            if output_file:
-                with open(output_file, 'wb') as f:
-                    f.write(audio_data)
-                return {"audio_file": output_file, "size": len(audio_data)}
-            else:
-                return {"audio_data": audio_data, "size": len(audio_data)}
-        
-        else:
-            # JSON response with URL
+        content_type = response.headers.get("content-type", "").lower()
+        if "application/json" in content_type:
             data = response.json()
-            
-            if output_file:
-                # Download and save audio
-                audio_response = requests.get(data['audioUrl'])
-                with open(output_file, 'wb') as f:
-                    f.write(audio_response.content)
-                data["local_file"] = output_file
-            
-            return data
-    
+            if not output_file:
+                return data
+            audio_response = requests.get(data["audioUrl"])
+            audio_response.raise_for_status()
+            audio_data = audio_response.content
+        else:
+            audio_data = response.content
+            data = {"size": len(audio_data)}
+            if not output_file:
+                return {**data, "audio_data": audio_data}
+
+        with open(output_file, "wb") as f:
+            f.write(audio_data)
+        data["local_file"] = output_file
+        return data
+
     def _handle_error(self, response):
         """Handle API errors"""
         try:
@@ -596,10 +589,11 @@ class NanoGPTTTS:
     def batch_synthesize(self, texts, model="Kokoro-82m", **kwargs):
         """Synthesize multiple texts"""
         results = []
+        ext = kwargs.get("response_format") or self.model_info.get(model, {}).get("output_format", "mp3")
         
         for i, text in enumerate(texts):
             try:
-                output_file = f"batch_output_{i+1}.wav" if kwargs.get("save_files") else None
+                output_file = f"batch_output_{i+1}.{ext}" if kwargs.get("save_files") else None
                 result = self.synthesize(text, model, output_file, **kwargs)
                 results.append({"index": i, "success": True, "result": result})
             except Exception as e:
@@ -666,37 +660,33 @@ for result in batch_results:
 ### Character Limits and Costs
 
 ```python
+import re
+
+tts = NanoGPTTTS("YOUR_API_KEY")
+
 def optimize_text_for_model(text, model="Kokoro-82m"):
     """
     Optimize text based on model limitations
     """
-    tts = NanoGPTTTS("YOUR_API_KEY")
-    model_info = tts.get_model_info(model)
-    max_chars = model_info.get("max_chars", 10000)
-    
-    if len(text) <= max_chars:
-        return [text]
-    
-    # Split long text into chunks
-    sentences = text.split('. ')
+    max_chars = tts.get_model_info(model).get("max_chars", 10000)
     chunks = []
-    current_chunk = ""
-    
-    for sentence in sentences:
-        if len(current_chunk + sentence + '. ') <= max_chars:
-            current_chunk += sentence + '. '
-        else:
-            if current_chunk:
-                chunks.append(current_chunk.strip())
-            current_chunk = sentence + '. '
-    
-    if current_chunk:
-        chunks.append(current_chunk.strip())
-    
+    start = 0
+    while start < len(text):
+        end = min(start + max_chars, len(text))
+        if end < len(text):
+            window = text[start:end]
+            # Keep punctuation and whitespace in the original text.
+            for boundary in (r"[.!?]\s+", r"\s+"):
+                matches = list(re.finditer(boundary, window))
+                if matches:
+                    end = start + matches[-1].end()
+                    break
+        chunks.append(text[start:end])
+        start = end
     return chunks
 
 # Example usage
-long_text = "Your very long text here..." * 100  # Simulate long text
+long_text = "Your very long text here. " * 200
 
 chunks = optimize_text_for_model(long_text, "tts-1")
 print(f"Split into {len(chunks)} chunks")
@@ -757,7 +747,7 @@ print("Storytelling voices for OpenAI:", suggest_voice("storytelling", "tts-1"))
 
 ```python
 import time
-from requests.exceptions import RequestException, Timeout
+from requests.exceptions import RequestException
 
 def robust_tts_request(text, model="Kokoro-82m", max_retries=3, **kwargs):
     """

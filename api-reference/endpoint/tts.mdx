@@ -33,7 +33,7 @@ Want to clone a custom voice from a reference audio clip? See [Voice Cloning](/a
 ```python Python
 import requests
 
-def text_to_speech(text, model="Kokoro-82m", voice=None, **kwargs):
+def text_to_speech(text, model="Kokoro-82m", voice=None, output_file=None, **kwargs):
     headers = {
         "x-api-key": "YOUR_API_KEY",
         "Content-Type": "application/json"
@@ -55,23 +55,28 @@ def text_to_speech(text, model="Kokoro-82m", voice=None, **kwargs):
         json=payload
     )
     
-    if response.status_code == 200:
-        content_type = response.headers.get('content-type', '')
-        
-        if 'application/json' in content_type:
-            # JSON response with audio URL
-            data = response.json()
-            audio_response = requests.get(data['audioUrl'])
-            with open('output.wav', 'wb') as f:
-                f.write(audio_response.content)
-        else:
-            # Binary audio data (OpenAI models)
-            with open('output.mp3', 'wb') as f:
-                f.write(response.content)
-        
-        return response
-    else:
-        raise Exception(f"Error: {response.status_code}")
+    if response.status_code != 200:
+        raise Exception(f"Error: {response.status_code} - {response.text}")
+
+    audio_response = response
+    if "application/json" in response.headers.get("content-type", "").lower():
+        audio_response = requests.get(response.json()["audioUrl"])
+        audio_response.raise_for_status()
+
+    if output_file is None:
+        mime = audio_response.headers.get("content-type", "").split(";")[0].strip().lower()
+        extensions = {
+            "audio/wav": "wav", "audio/x-wav": "wav", "audio/mpeg": "mp3",
+            "audio/mp3": "mp3", "audio/ogg": "opus", "audio/opus": "opus",
+            "audio/flac": "flac", "audio/aac": "aac",
+        }
+        default = "wav" if model == "Kokoro-82m" else "mp3"
+        ext = extensions.get(mime) or kwargs.get("response_format") or default
+        output_file = f"output.{ext}"
+
+    with open(output_file, "wb") as f:
+        f.write(audio_response.content)
+    return output_file
 
 # Basic usage
 text_to_speech(
@@ -311,7 +316,8 @@ for sample in samples:
     text_to_speech(
         text=sample["text"],
         model="Kokoro-82m",
-        voice=sample["voice"]
+        voice=sample["voice"],
+        output_file=f"kokoro_{sample['lang'].lower()}.wav"
     )
 ```
 
@@ -330,6 +336,7 @@ text_to_speech(
     text="This is a professional announcement.",
     model="Elevenlabs-Turbo-V2.5",
     voice="Rachel",
+    output_file="stable.mp3",
     stability=0.9,
     similarity_boost=0.8,
     style=0
@@ -340,6 +347,7 @@ text_to_speech(
     text="This is so exciting!",
     model="Elevenlabs-Turbo-V2.5",
     voice="Rachel",
+    output_file="expressive.mp3",
     stability=0.3,
     similarity_boost=0.7,
     style=0.8,
@@ -376,7 +384,8 @@ text_to_speech(
     model="tts-1-hd",
     voice="nova",
     instructions="Speak warmly and professionally like a customer service representative",
-    response_format="flac"
+    response_format="flac",
+    output_file="welcome.flac"
 )
 
 # Low-cost OpenAI model
@@ -385,7 +394,8 @@ text_to_speech(
     model="gpt-4o-mini-tts",
     voice="alloy",
     instructions="Speak clearly and cheerfully",
-    response_format="mp3"
+    response_format="mp3",
+    output_file="low_cost.mp3"
 )
 
 # Different format examples
@@ -395,7 +405,8 @@ for fmt in formats:
         text=f"This is {fmt.upper()} format.",
         model="tts-1",
         voice="echo",
-        response_format=fmt
+        response_format=fmt,
+        output_file=f"format.{fmt}"
     )
 ```
 
@@ -474,7 +485,7 @@ alloy, echo, fable, onyx, nova, shimmer, ash, ballad, coral, sage, verse
 
 ```python Python
 try:
-    result = text_to_speech("Hello world!", model="Kokoro-82m")
+    result = text_to_speech("Hello world!", model="Kokoro-82m", output_file="hello.wav")
     print("Success!")
 except Exception as e:
     if "400" in str(e):

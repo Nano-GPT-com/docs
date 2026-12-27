@@ -183,6 +183,22 @@ for idx in top_matches:
 ### RAG (Retrieval Augmented Generation)
 
 ```python
+import math
+
+def find_similar_texts(query_embedding, knowledge_base, top_k=3):
+    query_norm = math.sqrt(sum(x * x for x in query_embedding))
+
+    def similarity(item):
+        vector = item["embedding"]
+        norm = math.sqrt(sum(x * x for x in vector))
+        if not query_norm or not norm:
+            return 0.0
+        dot = sum(x * y for x, y in zip(query_embedding, vector))
+        return dot / (query_norm * norm)
+
+    ranked = sorted(knowledge_base, key=similarity, reverse=True)
+    return [item["text"] for item in ranked[:top_k]]
+
 # 1. Embed and store your knowledge base
 knowledge_base = [
     {"text": "Fact 1...", "embedding": None},
@@ -205,7 +221,7 @@ query_response = client.embeddings.create(
 query_embedding = query_response.data[0].embedding
 
 # 3. Find most relevant facts
-# relevant_facts = find_similar_texts(query_embedding, knowledge_base, top_k=3)
+relevant_facts = find_similar_texts(query_embedding, knowledge_base, top_k=3)
 
 # 4. Use retrieved context with chat completion
 chat_response = client.chat.completions.create(
