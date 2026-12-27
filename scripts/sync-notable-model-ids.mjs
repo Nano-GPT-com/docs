@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 
 import fs from 'node:fs/promises';
-import https from 'node:https';
 import path from 'node:path';
+import { fetchJson } from './fetch-json.mjs';
 
 const MODELS_URL = 'https://api.nano-gpt.com/api/v1/models';
 const DOCS_CONFIG_PATH = 'docs.json';
@@ -23,37 +23,6 @@ function getFamilyConfig(exampleTextModel) {
     { label: 'MiniMax', ids: ['minimax/minimax-m3.1-flash', 'minimax/minimax-m3', 'minimax/minimax-latest'] },
     { label: 'Qwen', ids: ['qwen/qwen4-max', 'qwen/qwen3.8-max', 'qwen/qwen3-coder-next'] },
   ];
-}
-
-function fetchJson(url) {
-  return new Promise((resolve, reject) => {
-    const req = https.get(url, { timeout: 15000 }, (res) => {
-      if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
-        reject(new Error(`Failed to fetch ${url}: HTTP ${res.statusCode || 'unknown'}`));
-        res.resume();
-        return;
-      }
-
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => {
-        body += chunk;
-      });
-      res.on('end', () => {
-        try {
-          resolve(JSON.parse(body));
-        } catch (error) {
-          reject(new Error(`Invalid JSON from ${url}: ${error.message}`));
-        }
-      });
-    });
-
-    req.on('timeout', () => {
-      req.destroy(new Error(`Timed out fetching ${url}`));
-    });
-
-    req.on('error', reject);
-  });
 }
 
 function buildGeneratedLines(liveIds, familyConfig, exampleTextModel) {

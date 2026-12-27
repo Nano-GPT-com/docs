@@ -27,6 +27,8 @@
     return turndownReady;
   }
 
+  var defaultHTML = copyIcon + '<span style="margin-left:6px">Copy as Markdown</span>';
+
   function createButton() {
     if (document.getElementById('copy-md-btn')) return;
 
@@ -34,8 +36,7 @@
     btn.id = 'copy-md-btn';
     btn.title = 'Copy page as Markdown';
     btn.setAttribute('aria-label', 'Copy page content as Markdown');
-    btn.innerHTML =
-      copyIcon + '<span style="margin-left:6px">Copy as Markdown</span>';
+    btn.innerHTML = defaultHTML;
 
     btn.style.cssText =
       'position:fixed;bottom:24px;right:24px;z-index:9999;display:flex;align-items:center;' +
@@ -57,8 +58,6 @@
 
     document.body.appendChild(btn);
   }
-
-  var defaultHTML = copyIcon + '<span style="margin-left:6px">Copy as Markdown</span>';
 
   function showFeedback(success) {
     var btn = document.getElementById('copy-md-btn');
@@ -92,7 +91,6 @@
   function cleanClone(clone) {
     // Remove UI-only elements
     var removeSelectors = [
-      '#copy-md-btn',
       'button',
       'nav',
       'footer',
@@ -201,7 +199,6 @@
             .replace(/\|/g, '\\|');
         };
 
-        // Add GFM plugin if loaded
         if (window.turndownPluginGfm) {
           turndownService.use(window.turndownPluginGfm.gfm);
         }
@@ -223,7 +220,6 @@
           }
         });
 
-        // Skip SVGs
         turndownService.addRule('skipSvg', {
           filter: 'svg',
           replacement: function () { return ''; }
@@ -263,7 +259,6 @@
 
   function postProcess(md) {
     md = md
-      // Remove zero-width spaces
       .replace(/[\u200B\u200C\u200D\uFEFF]/g, '')
       // Remove orphaned anchor links [​](#something)
       .replace(/\[[\s]*\]\(#[^)]*\)/g, '');
@@ -276,7 +271,6 @@
     md = md
       // Fix empty heading lines: "## \n\nOverview" → "## Overview"
       .replace(/^(#{1,6})\s*\n+\s*(.+)/gm, '$1 $2')
-      // Remove standalone "Copy" / "cURL" / "curl" lines
       .replace(/^\s*Copy\s*$/gm, '')
       .replace(/^\s*cURL\s*$/gm, '')
       // Remove "Show child attributes" UI text
@@ -293,7 +287,6 @@
       .replace(/(\n\[.+?\]\(\/[^)]+\)){1,2}\s*$/, '')
       // Remove duplicate auto-generated OpenAPI section if hand-written content exists above
       .replace(/\n#### Authorizations[\s\S]*$/, '')
-      // Clean up excessive newlines
       .replace(/\n{3,}/g, '\n\n')
       .trim();
 
@@ -330,15 +323,9 @@
             j++;
             continue;
           }
-          if (part === '/') {
-            // Standalone slash separator
+          if (part === '/' || /^\/[\w{}.:-]+$/.test(part)) {
             pathParts.push(part);
-            lastWasSlash = true;
-            j++;
-          } else if (/^\/[\w{}.:-]+$/.test(part)) {
-            // Combined "/segment"
-            pathParts.push(part);
-            lastWasSlash = false;
+            lastWasSlash = part === '/';
             j++;
           } else if (lastWasSlash && /^[\w{}.:-]+$/.test(part)) {
             // Bare word only accepted right after a "/"
@@ -380,13 +367,9 @@
     document.body.removeChild(ta);
   }
 
-  // ── Init ──────────────────────────────────────────────────────────────
-
   function init() {
     createButton();
-    new MutationObserver(function () {
-      if (!document.getElementById('copy-md-btn')) createButton();
-    }).observe(document.body, { childList: true });
+    new MutationObserver(createButton).observe(document.body, { childList: true });
   }
 
   if (document.readyState === 'loading') {

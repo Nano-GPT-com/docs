@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import fs from 'node:fs/promises';
-import https from 'node:https';
+import { fetchJson } from './fetch-json.mjs';
 
 const MODELS_URL = 'https://api.nano-gpt.com/api/v1/models?detailed=true';
 const DOCS_CONFIG_PATH = 'docs.json';
@@ -12,36 +12,6 @@ const EXPECTED_PLACEHOLDER = `{{${MODEL_VARIABLE}}}`;
 // Counts go stale here: this repo can't read the site's generated count, so name no total.
 const HAND_WRITTEN_MODEL_COUNT = /(hundreds|thousands)( of| more)? ([a-z][a-z,-]* ){0,4}models|[0-9],?[0-9]{2,3}\+? ([a-z][a-z-]* ){0,3}models/i;
 const SHARED_IMPORT = "import { exampleTextModel, exampleTextModelName } from '/snippets/example-text-model.mdx';";
-
-function fetchJson(url) {
-  return new Promise((resolve, reject) => {
-    const req = https.get(url, { timeout: 15000 }, (res) => {
-      if (!res.statusCode || res.statusCode < 200 || res.statusCode >= 300) {
-        reject(new Error(`Failed to fetch ${url}: HTTP ${res.statusCode || 'unknown'}`));
-        res.resume();
-        return;
-      }
-
-      let body = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk) => {
-        body += chunk;
-      });
-      res.on('end', () => {
-        try {
-          resolve(JSON.parse(body));
-        } catch (error) {
-          reject(new Error(`Invalid JSON from ${url}: ${error.message}`));
-        }
-      });
-    });
-
-    req.on('timeout', () => {
-      req.destroy(new Error(`Timed out fetching ${url}`));
-    });
-    req.on('error', reject);
-  });
-}
 
 async function listMdxFiles(directory = '.') {
   const files = [];
@@ -69,9 +39,8 @@ async function main() {
   }
 
   const payload = await fetchJson(MODELS_URL);
-  const liveIds = new Set((payload?.data || []).map((entry) => entry?.id).filter(Boolean));
   const liveModels = new Map((payload?.data || []).map((entry) => [entry.id, entry]));
-  if (!liveIds.has(exampleModel)) {
+  if (!liveModels.has(exampleModel)) {
     throw new Error(`docs.json ${MODEL_VARIABLE} is not in GET /api/v1/models: ${exampleModel}`);
   }
 

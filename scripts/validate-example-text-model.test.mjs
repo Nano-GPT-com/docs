@@ -1,12 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const modelId = 'openai/gpt-6.1-sol';
 const validator = new URL('./validate-example-text-model.mjs', import.meta.url);
+const validatorPath = fileURLToPath(validator);
 
 function runFixture({ cacheRead = 0.1, clientHost = 'https://api.nano-gpt.com', openApiHost = 'https://api.nano-gpt.com', mintlifyHost = 'https://api.nano-gpt.com', clientModel = '{{example-text-model}}', embeddedHostNotice = false, mediaHost = 'https://api.nano-gpt.com', omitMediaServer = false, mediaOperationHost, rootHost = 'https://api.nano-gpt.com', mediaOverrides = {} } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'nanogpt-doc-model-guard-'));
@@ -34,7 +36,6 @@ function runFixture({ cacheRead = 0.1, clientHost = 'https://api.nano-gpt.com', 
       const embeddedCode = embeddedHostNotice ? "\x60\x60\x60javascript\nimport ExampleModelHostNotice from '/snippets/example-model-host-notice.mdx';\n<ExampleModelHostNotice />\n\x60\x60\x60\n" : '';
       writeFileSync(join(directory, `integrations/${name}.mdx`), `\x60\x60\x60json\n${JSON.stringify(config)}\n\x60\x60\x60\n${embeddedCode}`);
     }
-    copyFileSync(validator, join(directory, 'validate.mjs'));
     writeFileSync(join(directory, 'catalog.cjs'), `
 const https = require('node:https');
 const { EventEmitter } = require('node:events');
@@ -56,7 +57,7 @@ https.get = (url, options, callback) => {
   return request;
 };
 `);
-    const result = spawnSync(process.execPath, ['--require', './catalog.cjs', './validate.mjs'], { cwd: directory, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, ['--require', './catalog.cjs', validatorPath], { cwd: directory, encoding: 'utf8' });
     return { status: result.status, output: `${result.stdout}${result.stderr}` };
   } finally {
     rmSync(directory, { recursive: true, force: true });
