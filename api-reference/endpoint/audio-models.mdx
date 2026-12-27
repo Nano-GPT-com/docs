@@ -32,38 +32,61 @@ Authentication is optional.
 
 ## Response
 
+The response contains `object: "list"`, a `data` array of models and a `meta` object with `count` and `generated_at`. For `type=stt` or `type=tts`, `meta.filter.type` identifies the active filter.
+
+## Transcription options
+
+Read `data[].supported_parameters.options` before building a request to [Audio Transcriptions](/api-reference/endpoint/audio-transcriptions). Choose the catalog that fits your workflow.
+
+| Request | What you get |
+| --- | --- |
+| `GET /api/v1/audio-models?type=stt` | The full STT list, including asynchronous jobs and voice cloning. Leave `detailed` on (the default). With `detailed=false`, the response omits `supported_parameters`. Voice cloning entries have no `options`. |
+| `GET /api/v1/models?output_modalities=transcription` | Synchronous transcription models only. This selector returns the options even with `detailed=false`. The models produce text, so `architecture.output_modalities` is `["text"]`. |
+
+For example, to check whether `whisper-1` can return both word and segment timestamps, inspect its `options` object.
+
+```bash
+curl -sS 'https://api.nano-gpt.com/api/v1/audio-models?type=stt' \
+  | jq '.data[] | select(.id == "whisper-1") | .supported_parameters.options'
+```
+
 ```json
 {
-  "object": "list",
-  "data": [
-    {
-      "id": "tts-model-id",
-      "object": "model",
-      "name": "Display name",
-      "description": "Model description",
-      "architecture": {
-        "modality": "audio",
-        "input_modalities": ["text"],
-        "output_modalities": ["audio"]
-      },
-      "pricing": {
-        "currency": "USD"
-      },
-      "capabilities": {
-        "text_to_speech": true,
-        "speech_to_text": false
-      },
-      "supported_parameters": {}
-    }
-  ],
-  "meta": {
-    "count": 1,
-    "generated_at": "2026-05-07T12:00:00.000Z"
-  }
+  "response_format": {
+    "type": "string",
+    "enum": ["json", "text", "verbose_json", "srt", "vtt"],
+    "default": "json"
+  },
+  "timestamp_granularities": {
+    "type": "array",
+    "items": { "type": "string", "enum": ["segment", "word"] },
+    "max_items": 2,
+    "requires": { "response_format": "verbose_json", "task": "transcribe" }
+  },
+  "task": { "type": "string", "enum": ["transcribe", "translate"], "default": "transcribe" },
+  "prompt": { "type": "string" },
+  "temperature": { "type": "number" },
+  "language": { "type": "string", "requires": { "task": "transcribe" } }
 }
 ```
 
-When `type` is not `all`, `meta` may include the active filter.
+Here `max_items: 2` allows both values. Set `response_format` to `verbose_json` and keep the default `task` of `transcribe`. A model with the same two choices and `max_items: 1` accepts only one at a time.
+
+### Reading the descriptors
+
+Each key in `options` names a request field. Send the value itself, for example `"response_format": "verbose_json"`. Missing options and constraints are omitted, never set to `null`. The catalog always describes `response_format` when `options` is present.
+
+| JSON type | Possible fields | Constraints to check when present |
+| --- | --- | --- |
+| `string` | `response_format`, `language`, `task`, `prompt`, `mode`, `source_text`, `numbers_format` | `enum` lists allowed values. Check `required`, `default`, `max_length` and `max_bytes` (UTF-8). |
+| `array` | `timestamp_granularities`, `context_bias`, `custom_vocabulary`, `secondary_language_codes`, `keyterms` | `max_items` limits the count. Each item is a string. Check `items.enum`, `items.max_length`, `items.max_words` and the combined UTF-8 limit `max_total_bytes`. |
+| `number` | `temperature` | Check `minimum` and `maximum`. |
+| `boolean` | `diarize`, `tag_audio_events` | Read `default`. Conditions apply only when the value is `true`. |
+
+- `requires` lists settings that must all match after applying defaults. For example, on `gemini-transcribe-1`, `source_text` requires `mode: "smart"`, while timestamps require `mode: "verbatim"` and `response_format: "verbose_json"`.
+- `implies` supplies a setting if you omit it. On `microsoft/mai-transcribe-2.5`, `diarize: true` selects `verbose_json` automatically. An explicitly conflicting format is rejected.
+
+The sibling fields `supported_parameters.response_formats` and `supported_parameters.timestamp_granularities` are lists of choices. Use `options` for the rules on combining them.
 
 ## Model Types
 

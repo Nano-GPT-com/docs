@@ -29,7 +29,7 @@ Send `multipart/form-data` with:
 
 - `file` (required): audio (or video for supported models)
 - `model` (required): STT model ID
-- `language` (optional): language code (default: auto-detect)
+- `language`: check `supported_parameters.options.language` for support, allowed values and whether the model requires it
 
 ```bash
 curl -X POST https://api.nano-gpt.com/api/v1/audio/transcriptions \
@@ -55,6 +55,8 @@ NanoGPT accepts `file_url` or `audio_url` for URL-based transcription.
 
 Model availability changes; use `GET /api/v1/models?output_modalities=transcription&detailed=true` to discover synchronous transcription models. This catalog excludes voice-cloning workflows and asynchronous `Elevenlabs-STT`; see the [async workflow and model list](/api-reference/endpoint/transcribe) for those models.
 
+Check [transcription options](/api-reference/endpoint/audio-models#transcription-options) in `data[].supported_parameters.options` for each model's accepted fields, defaults and combinations. For example, with `whisper-1` and `response_format=verbose_json`, send `"timestamp_granularities": ["segment", "word"]` in JSON or repeat the `timestamp_granularities[]` field once per value in a multipart upload.
+
 | Model | Notes |
 | --- | --- |
 | `Whisper-Large-V3` | High-accuracy transcription |
@@ -67,8 +69,8 @@ Model availability changes; use `GET /api/v1/models?output_modalities=transcript
 
 Some special model IDs run voice-cloning workflows instead of returning plain transcription text:
 
-- `qwen-voice-clone` — returns a reusable speaker embedding URL
-- `minimax-voice-clone` — returns a reusable custom voice ID (and/or preview output)
+- `qwen-voice-clone` returns a reusable speaker embedding URL
+- `minimax-voice-clone` returns a reusable custom voice ID (and/or preview output)
 
 ## Synchronous response (HTTP 200)
 
