@@ -153,13 +153,6 @@
       }
     });
 
-    var hasProse = Array.from(clone.querySelectorAll('h2, h3, p')).some(function (el) {
-      return !el.closest('.api-section') && el.textContent.trim();
-    });
-    if (hasProse) {
-      clone.querySelectorAll('.api-section').forEach(function (el) { el.remove(); });
-    }
-
     // Reveal hidden tab/accordion content so all tabs get captured
     clone.querySelectorAll('[hidden], [aria-hidden="true"]').forEach(function (el) {
       el.removeAttribute('hidden');

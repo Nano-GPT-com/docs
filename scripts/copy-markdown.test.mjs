@@ -132,7 +132,7 @@ test('cleanup preserves code verbatim, heading content and final links, and join
   assert.ok(copied.endsWith('POST /v1/images/generations\n\n' + end));
 });
 
-test('only attribution, pagination and duplicate API content are removed', async () => {
+test('only attribution and pagination are removed while API sections and doc links stay', async () => {
   function element(textContent, parentElement) {
     return {
       textContent, parentElement, removed: false,
@@ -145,11 +145,13 @@ test('only attribution, pagination and duplicate API content are removed', async
   const links = [element('Mintlify', wrapper), element('Docs', large), element('POWERED BY Mintlify', large)];
   const pagination = ['#pagination', '[data-layout-item="pagination"]', '[aria-label="Pagination"]'];
   const section = element('API');
+  const intro = { textContent: 'Fetch a TEE attestation report for a given model.', closest: () => null };
   const elements = {
     a: links, 'a[href*="mintlify.com"]': links,
     ...Object.fromEntries(pagination.map(key => [key, [element('Next')]])),
     '.api-section': [section],
-    'h2, h3, p': [{ textContent: 'API', closest: () => section }],
+    'h2, h3, p': [intro],
+    'h2, h3, [data-as="p"], p': [intro],
   };
   const { button } = page({ elements });
   await button.onclick();
@@ -159,7 +161,4 @@ test('only attribution, pagination and duplicate API content are removed', async
   assert.equal(large.removed, false);
   assert.equal(links[1].removed, false);
   for (const key of pagination) assert.equal(elements[key][0].removed, true);
-  elements['h2, h3, p'].push({ textContent: 'Manual', closest: () => null });
-  await button.onclick();
-  assert.equal(section.removed, true);
 });
