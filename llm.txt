@@ -655,6 +655,7 @@ LINKS
 - [Advisor](https://docs.nano-gpt.com/api-reference/miscellaneous/advisor.md): Let one model consult a different second model before producing its final answer.
 - [Coding Router](https://docs.nano-gpt.com/api-reference/miscellaneous/coding-router.md): Route coding requests by tier or min_coding_score with bounded cross-tier outage fallback and serving-model billing.
 - [Hosted tool search](https://docs.nano-gpt.com/api-reference/miscellaneous/hosted-tool-search.md): Let compatible models discover relevant functions from large deferred catalogs on demand.
+- [For Providers](https://docs.nano-gpt.com/api-reference/miscellaneous/for-providers.md): Provider onboarding guide and OpenAI/OpenRouter-compatible /v1/models integration specification for inference providers.
 - [Decisions](https://docs.nano-gpt.com/api-reference/endpoint/decisions.md): Typed Choice, Score and yes/no answers with probabilities from Jev, Decider, Liquid D1, PPLX Decider v1.1, Clef and Clef Flash, including image input.
 - docs/reasoning.md
 - docs/v1/models.md

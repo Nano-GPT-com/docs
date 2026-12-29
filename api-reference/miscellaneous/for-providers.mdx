@@ -1,9 +1,112 @@
 ---
 title: 'For Providers'
-description: 'Information for model providers'
+description: 'Provider onboarding guide and OpenAI/OpenRouter-compatible /v1/models integration specification'
 ---
 
-We work with inference providers and model developers that can offer something valuable to NanoGPT users. If you think you would be a good fit, contact us at support@nano-gpt.com or through our [Discord](https://discord.gg/KaQt8gPG6V).
+We work with inference providers and model developers that can offer something valuable to NanoGPT users. You can submit your endpoint and DPA details directly through the [NanoGPT Supplier Portal](https://nano-gpt.com/supplier-portal), or contact us at support@nano-gpt.com or through our [Discord](https://discord.gg/KaQt8gPG6V).
+
+## Provider integration specification
+
+If your API already exposes an OpenAI-compatible and OpenRouter-compatible `/v1/models` catalog endpoint, you can point NanoGPT directly at your `/v1` base URL without entering individual models or Hugging Face checkpoints by hand.
+
+### 1. Endpoint and authentication requirements
+
+- **API base URL**: Must be a public HTTPS domain on port `443` or `8443` (for example `https://api.your-host.com/v1`). Raw IP literals, `localhost`, private or internal domains, credentials in URLs, query strings, and fragments are rejected.
+- **Catalog pull (`GET <API base URL>/models`)**: During manual staff review, NanoGPT fetches `GET <API base URL>/models`. You can opt in to authenticating that request with `Authorization: Bearer <test API key>` (recommended if your catalog requires authentication or returns NanoGPT-specific pricing), or leave it unauthenticated if your catalog is public.
+- **Manual review before probing**: Submitting your application on [nano-gpt.com/supplier-portal](https://nano-gpt.com/supplier-portal) only stores your configuration, AES-256-GCM sealed test API key, and DPA for staff review. NanoGPT never performs automatic DNS lookups or outbound HTTP requests on form submission.
+
+### 2. OpenAI and OpenRouter-compatible `/v1/models` catalog schema
+
+NanoGPT aligns with the standard OpenRouter-compatible `/v1/models` response structure (`id`, `name`, `hugging_face_id`, `context_length`, `pricing`, `architecture`, `top_provider`, and `supported_parameters`) so providers with a standard catalog work out of the box.
+
+| Field | Status | Expected format |
+| --- | --- | --- |
+| `id` | Required | Exact OpenAI-compatible model ID accepted by your `/v1/chat/completions` endpoint (for example: `deepseek/deepseek-v3.2`). |
+| `name` | Recommended | Human-readable model display name (for example: `DeepSeek: DeepSeek V3.2`). |
+| `hugging_face_id` | Recommended | Upstream Hugging Face checkpoint ID in `org/repo` or `org/repo@revision` format (for example: `deepseek-ai/DeepSeek-V3.2`). `huggingface_id` is also recognized. |
+| `context_length` | Recommended | Maximum context window in tokens (integer). Can also be mirrored under `top_provider.context_length`. |
+| `top_provider.max_completion_tokens` | Recommended | Maximum output tokens per completion (integer), plus `top_provider.is_moderated`. Top-level `max_completion_tokens` or `max_output_tokens` is also recognized. |
+| `pricing` | Recommended | Standard catalog pricing uses USD per token as decimal strings: `prompt`, `completion`, and optional `input_cache_read` / `input_cache_write` (for example `"0.00000012"` = $0.12 / 1M tokens). If returning per-million rates instead, include `unit: "per_million_tokens"` and `currency: "USD"`. |
+| `architecture` | Recommended | Object with `modality` (for example `"text->text"` or `"text+image->text"`), `input_modalities`, `output_modalities`, `tokenizer`, and `instruct_type`. |
+| `supported_parameters` | Recommended | Array of supported OpenAI-compatible request parameters such as `tools`, `tool_choice`, `response_format`, `structured_outputs`, `reasoning`, `reasoning_effort`, `include_reasoning`, `max_completion_tokens`, `temperature`, and `top_p`. |
+| `reasoning` / `default_parameters` | Optional | Reasoning behavior (`mandatory`, `default_enabled`, `supported_efforts`, `default_effort`) and default sampling parameters. |
+| `quantization` / `regions` / `zdr_supported` | Optional | Serving precision (`fp8`, `bf16`, `fp16`), serving regions (for example `["EU", "US-East"]`), and ZDR/TEE hints. ZDR eligibility on NanoGPT still requires manual DPA and privacy review. |
+
+#### Example `/v1/models` JSON response
+
+Pricing values in the standard catalog format are USD per token as decimal strings (for example `"0.00000012"` equals $0.12 per 1M input tokens, and `"0.00000003"` equals $0.03 per 1M cached read tokens).
+
+```json
+{
+  "data": [
+    {
+      "id": "deepseek/deepseek-v3.2",
+      "canonical_slug": "deepseek/deepseek-v3.2",
+      "hugging_face_id": "deepseek-ai/DeepSeek-V3.2",
+      "is_open_weight": true,
+      "name": "DeepSeek: DeepSeek V3.2",
+      "created": 1764547200,
+      "description": "Open-weight reasoning and coding model served in FP8.",
+      "context_length": 131072,
+      "architecture": {
+        "modality": "text->text",
+        "input_modalities": ["text"],
+        "output_modalities": ["text"],
+        "tokenizer": "DeepSeek",
+        "instruct_type": null
+      },
+      "pricing": {
+        "prompt": "0.00000012",
+        "completion": "0.00000028",
+        "input_cache_read": "0.00000003",
+        "input_cache_write": "0.00000015"
+      },
+      "top_provider": {
+        "context_length": 131072,
+        "max_completion_tokens": 16384,
+        "is_moderated": false
+      },
+      "per_request_limits": null,
+      "supported_parameters": [
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "default_parameters": {
+        "temperature": 1,
+        "top_p": 0.95
+      },
+      "reasoning": {
+        "mandatory": false,
+        "default_enabled": false,
+        "supported_efforts": ["low", "medium", "high"],
+        "default_effort": "medium"
+      },
+      "quantization": "fp8",
+      "regions": ["EU", "US-East"],
+      "zdr_supported": true
+    }
+  ]
+}
+```
+
+### 3. Serving quality, privacy, DPA, and operational details
+
+Alongside your API base URL and test API key on the supplier intake form, NanoGPT staff reviews:
+
+- Exact upstream checkpoint (`hugging_face_id`) and serving precision (such as FP8, BF16, or FP16).
+- Accurate `context_length`, `top_provider.max_completion_tokens`, and `supported_parameters` (tools, structured outputs, reasoning controls).
+- Transparent prompt, completion, and prompt-caching rates, plus realistic concurrency and RPM ceilings once approved for live routing.
+- Signed DPA (uploaded as a PDF to private quarantine, max 4 MiB, or linked via a verified HTTPS URL).
+- Data residency regions where GPU clusters run, plus ZDR, zero-logging, and no-training attestations (all endpoints start as `NON_ZDR` until staff countersigns your DPA and approves privacy evidence).
+- Dedicated technical and billing contacts for routing notices, incident coordination, and payout statements.
 
 ## What we look for
 
@@ -20,7 +123,7 @@ Size alone is not a requirement. A smaller provider can still be a strong fit if
 
 We are also open to launching models in stealth, including under a temporary or non-public name.
 
-A stealth launch can help providers and model developers learn how people use a model in practice before a broader release—for example, for programming, creative writing, role play, or general conversation.
+A stealth launch can help providers and model developers learn how people use a model in practice before a broader release, for example for programming, creative writing, role play, or general conversation.
 
 If you would like to test a model this way, please reach out. We can discuss the scope, duration, presentation, and technical requirements of the launch.
 
@@ -29,7 +132,7 @@ If you would like to test a model this way, please reach out. We can discuss the
 To help us evaluate your offering, please include:
 
 - Your company name
-- The best way to contact you—we generally prefer email
+- The best way to contact you (we generally prefer email)
 - Why you think we should integrate your service
   - Do you offer models that are difficult to access elsewhere?
   - Do you have especially competitive pricing or volume discounts?
