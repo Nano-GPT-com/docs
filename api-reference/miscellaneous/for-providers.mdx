@@ -12,12 +12,12 @@ If your API already exposes an OpenAI-compatible and OpenRouter-compatible `/v1/
 ### 1. Endpoint and authentication requirements
 
 - **API base URL**: Must be a public HTTPS domain on port `443` or `8443` (for example `https://api.your-host.com/v1`). Raw IP literals, `localhost`, private or internal domains, credentials in URLs, query strings, and fragments are rejected.
-- **Catalog pull (`GET <API base URL>/models`)**: During manual staff review, NanoGPT fetches `GET <API base URL>/models`. You can opt in to authenticating that request with `Authorization: Bearer <test API key>` (recommended if your catalog requires authentication or returns NanoGPT-specific pricing), or leave it unauthenticated if your catalog is public.
-- **Manual review before probing**: Submitting your application on [nano-gpt.com/supplier-portal](https://nano-gpt.com/supplier-portal) only stores your configuration, AES-256-GCM sealed test API key, and DPA for staff review. NanoGPT never performs automatic DNS lookups or outbound HTTP requests on form submission.
+- **Catalog pull (`GET <API base URL>/models`)**: During manual staff review, NanoGPT fetches `GET <API base URL>/models`. Bearer authentication (`Authorization: Bearer <test API key>`) is enabled by default (recommended if your catalog requires authentication or returns account-specific models and pricing). Uncheck that option on the intake form if you want NanoGPT to send an anonymous (unauthenticated) catalog request.
+- **Manual review before probing**: Submitting your application on [nano-gpt.com/supplier-portal](https://nano-gpt.com/supplier-portal) only stores your configuration, AES-256-GCM sealed test API key, and DPA for staff review. NanoGPT never performs automatic DNS lookups or outbound HTTP requests to supplier-provided endpoint or DPA URLs during submission.
 
 ### 2. OpenAI and OpenRouter-compatible `/v1/models` catalog schema
 
-NanoGPT aligns with the standard OpenRouter-compatible `/v1/models` response structure (`id`, `name`, `hugging_face_id`, `context_length`, `pricing`, `architecture`, `top_provider`, and `supported_parameters`) so providers with a standard catalog work out of the box.
+NanoGPT aligns with the standard OpenRouter-compatible `/v1/models` response structure (`id`, `name`, `hugging_face_id`, `context_length`, `pricing`, `architecture`, `top_provider`, and `supported_parameters`). During staff review, the automated catalog probe requires a direct HTTP `200` JSON response with a `data` array, prohibits HTTP redirects (`3xx`), enforces a `64 KiB` (`65,536`-byte) maximum response body size, and applies a `5`-second connect timeout and `10`-second total request timeout. Larger catalogs or endpoints that redirect fail the automated intake probe; serve a direct HTTP `200` response within `64 KiB` (for example by scoping the catalog returned to your test API key).
 
 | Field | Status | Expected format |
 | --- | --- | --- |
