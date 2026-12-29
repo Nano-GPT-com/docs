@@ -713,7 +713,7 @@ In addition to the canonical `/api/v1/models`, two filtered variants are availab
 
 ### 1) GET /api/v1/models (canonical)
 
-- Returns all visible text models (excludes internal free/helper selector models except `auto-model*`).
+- Returns all visible text models (excludes internal free/helper selector models except public router/helper selector entries such as `auto-model*` and the five `nanogpt/coding-router` tier entries).
 - If your account has an active subscription and you have not enabled “Also show paid models”, the list is automatically restricted to only subscription-included models.
 - If you enable “Also show paid models” in settings, it returns the full set again.
 

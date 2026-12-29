@@ -29,6 +29,10 @@ import ExampleModelHostNotice from '/snippets/example-model-host-notice.mdx';
 </Note>
 
 <Note>
+  **Coding Router:** Send `coding-router` (default `high` tier) or `coding-router:low`, `coding-router:medium`, `coding-router:high`, or `coding-router:max` (listed in `GET /api/v1/models` as `nanogpt/coding-router` and its four tier variants) to route coding requests to a benchmark-ranked visible model with optional `coding_router_tier`, `min_coding_score`, or `plugins` overrides, bounded cross-tier outage recovery (up to 2 nearby models), and serving-model winner billing. See [Coding Router](/api-reference/miscellaneous/coding-router).
+</Note>
+
+<Note>
   **Billing after a disconnect:** Save the server-generated `X-Request-ID` response header before consuming a stream. With the same API key, [Request Billing](/api-reference/endpoint/request-billing) can return the recorded primary charge and token usage for 24 hours from its accounting timestamp. Refunds and separately billed extras are excluded. Billing may be delayed; a missing record does not mean zero cost.
 </Note>
 
@@ -39,6 +43,7 @@ Use the jump list below to navigate the long-form reference quickly.
 <AccordionGroup>
   <Accordion title="Basics">
     - [Advisor extension](#advisor-extension)
+    - [Coding Router](#coding-router)
     - [Tool calling](#tool-calling)
     - [Overview](#overview)
     - [Provider Routing Suffixes](#provider-routing-suffixes)
@@ -112,6 +117,12 @@ Use the jump list below to navigate the long-form reference quickly.
 ## Advisor extension
 
 - `advisor` (optional object): Configures one different, client-selected model that the executor may consult. The initial version is limited to non-streaming, pay-as-you-go API-key requests and cannot be combined with client tools or structured output. See [Advisor](/api-reference/miscellaneous/advisor) for the full request contract, billing, privacy, response metadata, and limitations.
+
+## Coding Router
+
+- `model`: Use `coding-router` (defaults to `high`), `coding-router:low`, `coding-router:medium`, `coding-router:high`, or `coding-router:max` (published in `GET /api/v1/models` as `nanogpt/coding-router`, `nanogpt/coding-router:low`, `nanogpt/coding-router:medium`, `nanogpt/coding-router:high`, and `nanogpt/coding-router:max`).
+- Tier and score overrides: Optional `coding_router_tier` / `router_tier`, `coding_router` / `pareto_router`, `min_coding_score` (`0` to `1`: `< 0.33` -> `low`, `0.33` to `< 0.66` -> `medium`, `>= 0.66` -> `high`), or `plugins` entries (`id`: `"pareto-router"`, `"pareto-code"`, or `"coding-router"`).
+- Outage recovery and billing: Retries up to 2 nearby cross-tier fallback models at or below the primary model's rate on transient `408`/`429`/`5xx`/stream outages before delivery, and bills at the serving winner model's rate (including recovered partial-stream aborts). See [Coding Router](/api-reference/miscellaneous/coding-router) for full behavior and limitations.
 
 ## Tool calling
 

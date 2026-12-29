@@ -43,6 +43,10 @@ The `/v1/responses` API is an OpenAI Responses API-compatible endpoint for creat
 </Note>
 
 <Note>
+  **Coding Router:** Bridged Responses requests accept `coding-router`, `coding-router:low`, `coding-router:medium`, `coding-router:high`, and `coding-router:max` (or `nanogpt/`-prefixed forms) along with `plugins` entries (`pareto-router`, `pareto-code`, `coding-router`). Top-level `coding_router_tier`, `router_tier`, `coding_router`, `pareto_router`, and `min_coding_score` parameters are specific to `POST /api/v1/chat/completions`, and bridged Responses payloads echo the requested router ID normalized to its public `nanogpt/coding-router*` form rather than the concrete serving model. See [Coding Router](/api-reference/miscellaneous/coding-router).
+</Note>
+
+<Note>
   **Hosted tool search:** Compatible models can discover relevant functions from large deferred catalogs. Add `nanogpt:tool_search` and mark functions with `defer_loading: true`. This pilot is Responses-only. See [Hosted tool search](/api-reference/miscellaneous/hosted-tool-search).
 </Note>
 
