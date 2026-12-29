@@ -66,6 +66,19 @@ For image generation, video generation, speech, and transcription, use the heade
 
 NanoGPT uses an account-specific hash for safety holds. Some providers receive a stable, derived safety ID, even with [Zero Data Retention](/api-reference/miscellaneous/zero-data-retention). The [Private Mode](/api-reference/miscellaneous/private-mode) relay does not forward this header.
 
+`X-End-User-Id`, `user`, `safety_identifier`, and `metadata.user_id` are optional pseudonymous abuse-attribution identifiers, not age-verification proofs. Do not pass names, emails, dates of birth, or personal data in these fields.
+
+### Regional availability and downstream compliance
+
+NanoGPT enforces its New York General Business Law Article 48 access cutoff and New York and Colorado companion-AI disclosures on its consumer website chat interfaces, while keeping programmatic API access (`https://api.nano-gpt.com` and `/api/v1/*`) available under our [Terms of Service](https://nano-gpt.com/legal/terms-of-service). New York developers retain access to [API key management](https://nano-gpt.com/api/keys) and [Balance](https://nano-gpt.com/balance) to manage keys and top up.
+
+Programmatic API access remains subject to NanoGPT's [Terms of Service](https://nano-gpt.com/legal/terms-of-service), applicable law, and Model Provider terms:
+
+- You must be at least 18 years old to use NanoGPT, and any downstream end users must also meet the 18+ minimum-age requirement.
+- If you build or operate a user-facing application on top of the NanoGPT API, you are solely responsible for your own end-user disclosures, safeguards, crisis protocols, minor protections, and compliance with applicable state and national laws (including New York General Business Law Articles 47 and 48 and Colorado HB26-1263).
+- You must enforce upstream Model Provider terms for your downstream users, including Google Vertex AI and Google AI Studio restrictions prohibiting use in applications directed to, intended for, or likely to be accessed by users under 18.
+- Sanctions restrictions and country-level media or model rules still apply on API endpoints where required by law or upstream provider policy.
+
 ### Common errors
 
 - `401 Unauthorized`: Missing/invalid/revoked API key (or your key is inactive/expired, if your account has expiration enabled)
