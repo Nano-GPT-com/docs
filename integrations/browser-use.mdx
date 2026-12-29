@@ -1,0 +1,78 @@
+---
+title: 'Browser Use'
+description: 'Run Browser Use 1.0 web agents with NanoGPT models through ChatOpenAI'
+---
+
+import { exampleTextModel, exampleTextModelName } from '/snippets/example-text-model.mdx';
+import ExampleModelHostNotice from '/snippets/example-model-host-notice.mdx';
+
+<ExampleModelHostNotice />
+
+## Overview
+
+[Browser Use](https://browser-use.com) 1.0 supports any OpenAI-compatible Chat Completions server via `ChatOpenAI(model, base_url=..., api_key=...)`. Pointing `ChatOpenAI` at NanoGPT lets your browser agents switch between frontier and open-weight models (OpenAI, Anthropic, Google, DeepSeek, Qwen, Mistral, and more) using a single API key.
+
+## Prerequisites
+
+- Python 3.11+ with `browser-use` 1.0+ installed (`uv add browser-use` or `pip install browser-use`)
+- A NanoGPT API key from [nano-gpt.com/api](https://nano-gpt.com/api)
+
+## Step 1: Set your NanoGPT API key
+
+Create a key at [nano-gpt.com/api](https://nano-gpt.com/api) and export it:
+
+```bash
+export NANOGPT_API_KEY="sk-nano-YOUR-API-KEY"
+```
+
+## Step 2: Run a Browser Use agent with NanoGPT
+
+Pass `ChatOpenAI` with `base_url="https://api.nano-gpt.com/api/v1"` to `Agent`:
+
+```python
+import os
+from browser_use import Agent, ChatOpenAI
+
+llm = ChatOpenAI(
+    model="{{example-text-model}}",
+    base_url="https://api.nano-gpt.com/api/v1",
+    api_key=os.environ["NANOGPT_API_KEY"],
+)
+
+agent = Agent(
+    task="What is the title of https://example.com?",
+    llm=llm,
+)
+
+result = agent.run_sync()
+print(result.final_result())
+```
+
+When `base_url` is set to a host other than `api.openai.com`, Browser Use sends standard Chat Completions requests to `https://api.nano-gpt.com/api/v1/chat/completions`.
+
+## Reasoning models
+
+For OpenAI-compatible custom servers, Browser Use does not forward `Agent(reasoning=...)`. Pass `reasoning_effort` directly on `ChatOpenAI` instead:
+
+```python
+llm = ChatOpenAI(
+    model="{{example-text-model}}",
+    base_url="https://api.nano-gpt.com/api/v1",
+    api_key=os.environ["NANOGPT_API_KEY"],
+    reasoning_effort="medium",
+)
+```
+
+## Choosing a model
+
+Browser Use agents rely on reliable tool calling and vision/page understanding. Use any tool-capable NanoGPT model from [`GET /api/v1/models?detailed=true`](/api-reference/endpoint/models) or the [NanoGPT pricing page](https://nano-gpt.com/pricing), for example:
+
+- <code>{exampleTextModel}</code> ({exampleTextModelName})
+- `anthropic/claude-opus-5.6`
+- `google/gemini-flash-latest`
+
+Exclude any model marked `available: false` in the detailed catalog.
+
+## Zero Data Retention (ZDR)
+
+To restrict browser-agent prompts to zero-retention upstream routes, enable **ZDR only** on your NanoGPT API key or team settings. See [Zero Data Retention](/api-reference/miscellaneous/zero-data-retention).

@@ -1,0 +1,55 @@
+---
+title: 'Activepieces'
+description: 'Connect NanoGPT to Activepieces AI Center using the OpenAI Compatible provider'
+---
+
+import { exampleTextModel, exampleTextModelName } from '/snippets/example-text-model.mdx';
+import ExampleModelHostNotice from '/snippets/example-model-host-notice.mdx';
+
+<ExampleModelHostNotice />
+
+## Overview
+
+Activepieces supports any OpenAI-compatible API inside its AI Center. Connecting NanoGPT gives your Activepieces flows, chat, and agents one API key for frontier and open-weight models with pay-as-you-go billing, per-key spend caps, and optional Zero Data Retention (ZDR) routing.
+
+## Prerequisites
+
+- An Activepieces workspace (Activepieces Cloud or self-hosted) with Platform Admin access to **AI Center**
+- A NanoGPT API key from [nano-gpt.com/api](https://nano-gpt.com/api)
+
+## Step 1: Create a NanoGPT API key
+
+1. Open [nano-gpt.com/api](https://nano-gpt.com/api) and click **Create New API Key**.
+2. Copy the key (`sk-nano-...`) and store it securely.
+3. Optional: open the key's **Settings** gear to set a spend cap or enable **ZDR only** routing.
+
+## Step 2: Add NanoGPT in Activepieces AI Center
+
+1. In Activepieces, go to **Platform admin** -> **AI Center** -> **Providers**.
+2. Click **Add key** and choose **Other (OpenAI Compatible)**.
+3. Fill in the connection settings:
+
+| Field | Value |
+| --- | --- |
+| Name | `NanoGPT` |
+| Base URL | `https://api.nano-gpt.com/api/v1` |
+| API Key | `sk-nano-YOUR-API-KEY` |
+
+4. Click **Connect** (Activepieces validates the URL and header syntax), add model IDs manually under **Models**, then run a short test flow to confirm your API key works.
+
+## Step 3: Choose models and assign tiers
+
+After connecting, select any NanoGPT text model ID from [`GET /api/v1/models`](/api-reference/endpoint/models) or the [NanoGPT pricing page](https://nano-gpt.com/pricing), such as:
+
+| Model ID | Provider | Notes |
+| --- | --- | --- |
+| <code>{exampleTextModel}</code> | OpenAI | General purpose ({exampleTextModelName}) |
+| `anthropic/claude-opus-5.6` | Anthropic | Complex reasoning and writing |
+| `google/gemini-flash-latest` | Google | Fast, low-cost workflows |
+
+You can map NanoGPT models into Activepieces **AI Tiers** so flows and agents can switch models centrally without editing individual steps.
+
+## Notes
+
+- Use `GET https://api.nano-gpt.com/api/v1/models?detailed=true` to inspect context windows, capabilities, and pricing; exclude entries with `available: false`.
+- For privacy-sensitive workflows, enable **ZDR only** on the NanoGPT API key or team policy under [Zero Data Retention](/api-reference/miscellaneous/zero-data-retention).

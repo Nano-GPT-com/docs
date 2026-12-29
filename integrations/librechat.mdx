@@ -14,9 +14,9 @@ A quick guide to setting up LibreChat with NanoGPT's API.
 ## Setup Instructions
 
 1. Get your API key from [nano-gpt.com/api](https://nano-gpt.com/api)
-2. Locate your LibreChat installation's `librechat.example.yml` file
-3. Create a copy named `librechat.yml`
-4. Add the following configuration to your `librechat.yml`:
+2. Locate your LibreChat installation's `librechat.example.yaml` file
+3. Create a copy named `librechat.yaml`
+4. Add the following configuration to your `librechat.yaml`:
 
 ```yaml
 # NanoGPT Example
@@ -26,7 +26,7 @@ A quick guide to setting up LibreChat with NanoGPT's API.
   models:
       default: [
         "{{example-text-model}}",
-        "anthropic/claude-opus-5.5",
+        "anthropic/claude-opus-5.6",
         "google/gemini-flash-latest",
         ]
       fetch: true
@@ -35,7 +35,7 @@ A quick guide to setting up LibreChat with NanoGPT's API.
   titleConvo: true
   titleModel: '{{example-text-model}}'
   modelDisplayLabel: 'NanoGPT'
-  iconUrl: https://nano-gpt.com/logo.png
+  iconURL: 'https://nano-gpt.com/logo.png'
 ```
 
 LibreChat currently streams internal thinking from the legacy `reasoning_content` field. The `addParams` block above enables NanoGPT's compatibility shim so LibreChat can render thoughts without additional changes. If you would rather not send the compatibility flag, you can instead point LibreChat at `https://api.nano-gpt.com/api/v1legacy/` which keeps the legacy response shape by default.
@@ -51,7 +51,7 @@ That's it! Restart LibreChat, and you'll have access to all NanoGPT models throu
 
 You can access all our models through this integration, including:
 - GPT 6.1 Sol
-- Claude Opus 5.5
+- Claude Opus 5.6
 - Gemini Flash Latest
 - Perplexity
 - And many more!
