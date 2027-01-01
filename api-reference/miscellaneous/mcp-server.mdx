@@ -1,19 +1,37 @@
 ---
 title: 'Model Context Protocol (MCP)'
-description: 'Integrate NanoGPT into your AI workflows via MCP'
+description: 'Set up hosted MCP with a Bearer API key for bots or OAuth for interactive clients.'
 ---
 
 # NanoGPT MCP Server
 
-To search the public documentation without an API key, connect to the [Docs MCP server](/integrations/docs-mcp).
+Use the [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) to connect your agent to NanoGPT tools.
 
-The NanoGPT MCP Server allows you to integrate NanoGPT's powerful AI capabilities directly into your favorite AI tools and editors that support the [Model Context Protocol (MCP)](https://modelcontextprotocol.io/).
+## Connect to hosted MCP
 
-With this server, you can give your AI agents access to NanoGPT's full library of LLMs, image, video, 3D, speech and music generation, web search, and scraping. The source code is on [GitHub](https://github.com/Nano-GPT-com/nanogpt-mcp).
+Add `https://nano-gpt.com/api/mcp` as a **Streamable HTTP** server. Choose one sign-in method.
+
+- **API key for bots, headless coding agents and automations.** [Create a NanoGPT API key](https://nano-gpt.com/api/keys) and send `Authorization: Bearer <API_KEY>` on every POST. No browser sign-in is needed.
+- **OAuth for interactive clients.** Leave the authorization header unset and follow your client's browser prompt when a tool requires sign-in.
+
+If your client supports `mcpServers` and custom headers, use this API key example. Replace `<API_KEY>` with the key from your secret store. Keep the key out of shared configuration.
+
+```json
+{
+  "mcpServers": {
+    "nanogpt": {
+      "url": "https://nano-gpt.com/api/mcp",
+      "headers": { "Authorization": "Bearer <API_KEY>" }
+    }
+  }
+}
+```
+
+To search the public documentation without an API key, connect to the separate [Docs MCP server](/integrations/docs-mcp).
 
 ## Installation
 
-You can run the NanoGPT MCP server directly using `npx`. No manual installation is required if you have Node.js installed.
+The rest of this page covers the [local MCP package](https://github.com/Nano-GPT-com/nanogpt-mcp). If your client launches a local process, run it with Node.js 22+ and `npx`.
 
 ```bash
 npx @nanogpt/mcp
@@ -67,7 +85,7 @@ To use NanoGPT MCP with tools like **Claude Desktop**, **Cline**, or **Cursor**,
 
 ## Configuration
 
-The server is configured via environment variables.
+Configure the local package with environment variables.
 
 | Variable | Description | Default |
 | :--- | :--- | :--- |
@@ -150,7 +168,7 @@ For video and 3D jobs, keep `timeout_ms` below your MCP client's tool-call timeo
 
 ### Node.js version compatibility
 
-The MCP server requires Node.js 22+:
+The local package requires Node.js 22+:
 
 ```bash
 node --version
@@ -161,7 +179,7 @@ node --version
 - Re-add the server configuration if your client can’t connect.
 - Review your MCP client logs for connection errors.
 
-## Getting Started
+## Getting started with the local package
 
 1. Get your API key from the [NanoGPT API dashboard](https://nano-gpt.com/api).
 2. Configure your MCP client (like Claude Desktop) with the server settings.
