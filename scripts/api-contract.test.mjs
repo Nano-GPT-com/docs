@@ -181,3 +181,90 @@ test('Coding Router guide is discoverable and OpenAPI accepts tier, score, and p
     plugins: [{ id: 'pareto-router', tier: 'medium' }],
   }), true, JSON.stringify(responsesRequest.errors));
 });
+
+test('token counting and usage schemas match documented cross-endpoint fields', () => {
+  assert.ok(spec.paths['/v1/messages/count_tokens']?.post, 'OpenAPI exposes POST /v1/messages/count_tokens');
+  assert.equal(spec.paths['/v1/responses/input_tokens'], undefined, 'internal /v1/responses/input_tokens stays undocumented');
+
+  const countReq = schema('AnthropicCountTokensRequest');
+  const countRes = schema('AnthropicCountTokensResponse');
+  assert.equal(countReq({
+    model: 'anthropic/claude-sonnet-5.5',
+    system: 'You are concise.',
+    messages: [{ role: 'user', content: 'Hello' }],
+    tools: [],
+    tool_choice: null,
+  }), true, JSON.stringify(countReq.errors));
+  assert.equal(countReq({ messages: [{ role: 'user', content: 'Hello' }] }), false);
+  assert.equal(countRes({ input_tokens: 123 }), true, JSON.stringify(countRes.errors));
+  assert.equal(countRes({ input_tokens: 0 }), false);
+
+  const chatRes = schema('ChatCompletionResponse');
+  assert.equal(chatRes({
+    id: 'chatcmpl-usage',
+    object: 'chat.completion',
+    created: 1800000000,
+    choices: [{ index: 0, message: { role: 'assistant', content: 'ok' }, finish_reason: 'stop' }],
+    usage: {
+      prompt_tokens: 150,
+      input_tokens: 30,
+      completion_tokens: 20,
+      total_tokens: 170,
+      prompt_tokens_details: { cached_tokens: 120, audio_tokens: 0 },
+      completion_tokens_details: {
+        reasoning_tokens: 12,
+        audio_tokens: 0,
+        accepted_prediction_tokens: 0,
+        rejected_prediction_tokens: 0,
+      },
+      reasoning_tokens: 12,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 120,
+      citation_tokens: 0,
+      num_search_queries: 0,
+      cost: 0.000169,
+      currency: 'USD',
+    },
+  }), true, JSON.stringify(chatRes.errors));
+
+  const msgRes = schema('AnthropicMessage');
+  assert.equal(msgRes({
+    id: 'msg_1',
+    type: 'message',
+    role: 'assistant',
+    model: 'anthropic/claude-sonnet-5.5',
+    content: [{ type: 'text', text: 'ok' }],
+    stop_reason: 'end_turn',
+    usage: {
+      input_tokens: 30,
+      output_tokens: 20,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 120,
+      cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 0 },
+      service_tier: 'standard',
+    },
+  }), true, JSON.stringify(msgRes.errors));
+
+  const respRes = schema('ResponsesResponse');
+  assert.equal(respRes({
+    id: 'resp_1',
+    object: 'response',
+    created_at: 1800000000,
+    model: 'openai/gpt-5.1',
+    status: 'completed',
+    output: [],
+    output_text: 'ok',
+    usage: {
+      input_tokens: 150,
+      output_tokens: 20,
+      total_tokens: 170,
+      input_tokens_details: {
+        cached_tokens: 120,
+        audio_tokens: 0,
+        cache_write_tokens: 0,
+        cache_write_tokens_details: { ttl_30m_tokens: 0, ttl_12h_tokens: 0 },
+      },
+      output_tokens_details: { reasoning_tokens: 12 },
+    },
+  }), true, JSON.stringify(respRes.errors));
+});

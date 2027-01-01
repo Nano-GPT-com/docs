@@ -974,13 +974,26 @@ The `usage` object always includes token details:
   "output_tokens": 50,
   "total_tokens": 150,
   "input_tokens_details": {
-    "cached_tokens": 0
+    "cached_tokens": 40
   },
   "output_tokens_details": {
-    "reasoning_tokens": 0
+    "reasoning_tokens": 15
   }
 }
 ```
+
+| Field | Type | Inclusion and semantics |
+| --- | --- | --- |
+| `input_tokens` | integer | Total input tokens processed, including `input_tokens_details.cached_tokens`. Do not add `cached_tokens` on top of `input_tokens`. |
+| `output_tokens` | integer | Total output tokens generated, including `output_tokens_details.reasoning_tokens`. Do not add `reasoning_tokens` on top of `output_tokens`. |
+| `total_tokens` | integer | Total tokens (`input_tokens + output_tokens`, or a larger provider-reported total). |
+| `input_tokens_details.cached_tokens` | integer | Subset of `input_tokens` served from prompt cache (`0` when none). |
+| `input_tokens_details.audio_tokens` | integer | Optional. Audio input tokens when audio input is used. |
+| `input_tokens_details.cache_write_tokens` | integer | Optional. Input tokens written to prompt cache when reported by the route. |
+| `input_tokens_details.cache_write_tokens_details` | object | Optional. TTL breakdown (`ttl_30m_tokens`, `ttl_12h_tokens`) when reported and consistent with `cache_write_tokens`. |
+| `output_tokens_details.reasoning_tokens` | integer | Subset of `output_tokens` used for reasoning. Because Responses requires a numeric field, an unknown reasoning count is reported as `0` (unlike Chat Completions, which omits unknown counts). |
+
+Compatible routes may also attach optional billing metadata on `usage` (`cost`, `cost_usd`, `is_byok`, `cost_details`). See [Token Counting Across Endpoints](/api-reference/endpoint/chat-completion#token-counting-across-endpoints) for cross-endpoint differences.
 
 ### Response Status Values
 

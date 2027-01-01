@@ -12,21 +12,22 @@ This document describes contract expectations for `/v1/chat/completions` streami
 
 `usage` is provider-dependent and can include more than basic token counters. Common fields include:
 
-- `prompt_tokens`
-- `completion_tokens`
-- `total_tokens`
+- `prompt_tokens` (total input tokens, including cached tokens on OpenAI-style routes)
+- `completion_tokens` (total output tokens, including reasoning tokens)
+- `total_tokens` (`prompt_tokens + completion_tokens`)
 - `prompt_tokens_details.cached_tokens`
 - `prompt_tokens_details.audio_tokens`
-- `completion_tokens_details.reasoning_tokens`
+- `completion_tokens_details.reasoning_tokens` (subset of `completion_tokens`)
 - `completion_tokens_details.audio_tokens`
 - `completion_tokens_details.accepted_prediction_tokens`
 - `completion_tokens_details.rejected_prediction_tokens`
-- `reasoning_tokens`
+- `reasoning_tokens` (mirror of `completion_tokens_details.reasoning_tokens`; included in `completion_tokens`)
 - `citation_tokens`
 - `num_search_queries`
 - `cache_creation_input_tokens`
 - `cache_read_input_tokens`
-- `input_tokens`
+- `input_tokens` (derived uncached input tokens: `max(0, prompt_tokens - cache_creation_input_tokens - cache_read_input_tokens)`; do not add to `prompt_tokens`)
+- `cost` and `currency` (`"USD"` or `"XNO"`, when settled before response delivery)
 
 If provider usage is missing or zero, server normalization may backfill final usage from `x_nanogpt_pricing.inputTokens` and `x_nanogpt_pricing.outputTokens`.
 
@@ -63,24 +64,27 @@ Compatibility rule: clients must tolerate additional keys and ignore unknown fie
   "model": "gpt-5.1",
   "choices": [{ "index": 0, "delta": {}, "finish_reason": "stop" }],
   "usage": {
-    "prompt_tokens": 123,
+    "prompt_tokens": 150,
     "completion_tokens": 20,
-    "total_tokens": 143,
-    "prompt_tokens_details": { "cached_tokens": 123, "audio_tokens": 0 },
+    "total_tokens": 170,
+    "prompt_tokens_details": { "cached_tokens": 120, "audio_tokens": 0 },
     "completion_tokens_details": {
       "reasoning_tokens": 12,
       "audio_tokens": 0,
       "accepted_prediction_tokens": 0,
       "rejected_prediction_tokens": 0
     },
-    "cache_creation_input_tokens": 123,
-    "cache_read_input_tokens": 123
+    "reasoning_tokens": 12,
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 120,
+    "input_tokens": 30
   },
   "x_nanogpt_pricing": {
     "cost": 0.000169,
-    "inputTokens": 9,
+    "inputTokens": 150,
     "outputTokens": 20,
-    "cacheCost": 0,
+    "cacheReadInputTokens": 120,
+    "cacheCost": 0.000015,
     "paymentSource": "USD",
     "billedToTeam": false,
     "billedTeamId": null,

@@ -196,9 +196,9 @@ Usage counter fields:
 | `refundedUsd` | USD amount refunded in the aggregate bucket. |
 | `netCostUsd` | `max(0, costUsd - refundedUsd)` for that aggregate bucket. |
 | `inputTokens` | Input tokens counted for the bucket. |
-| `outputTokens` | Output tokens counted for the bucket. |
-| `reasoningTokens` | Reasoning tokens counted separately when available. |
-| `totalTokens` | `inputTokens + outputTokens`. Reasoning tokens are reported separately and are not added to `totalTokens`. |
+| `outputTokens` | Output tokens counted for the bucket. May already include reasoning tokens depending on the model and provider; do not add `reasoningTokens` on top of `outputTokens`. |
+| `reasoningTokens` | Reasoning tokens reported separately when available. May already be included in `outputTokens`; do not add them again to avoid double counting. |
+| `totalTokens` | `inputTokens + outputTokens`. `reasoningTokens` is reported separately and is not added to `totalTokens`. |
 
 Model fields:
 

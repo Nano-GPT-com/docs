@@ -312,6 +312,20 @@ GPT-6 Astra and Claude Fable 5.1 support [inline reasoning effort updates](/api-
 }
 ```
 
+### Usage Fields
+
+| Field | Type | Inclusion and semantics |
+| --- | --- | --- |
+| `input_tokens` | integer | Uncached input tokens only (excludes `cache_creation_input_tokens` and `cache_read_input_tokens`, matching Anthropic's convention). Total input tokens processed equals `input_tokens + cache_creation_input_tokens + cache_read_input_tokens`. |
+| `output_tokens` | integer | Output tokens generated, including extended thinking (`thinking`) tokens when enabled. |
+| `cache_creation_input_tokens` | integer | Input tokens written to prompt cache on this request. |
+| `cache_read_input_tokens` | integer | Input tokens read from prompt cache on this request. |
+| `cache_creation.ephemeral_5m_input_tokens` | integer | Portion of `cache_creation_input_tokens` written with the 5-minute TTL (when reported). |
+| `cache_creation.ephemeral_1h_input_tokens` | integer | Portion of `cache_creation_input_tokens` written with the 1-hour TTL (when reported). |
+| `service_tier` | string | Effective service tier string when reported. |
+
+On streaming responses, `message_start` reports initial input/cache counts and `message_delta` reports the final cumulative `output_tokens` (and updated input/cache counts when finalized at stream end). See [Token Counting Across Endpoints](/api-reference/endpoint/chat-completion#token-counting-across-endpoints) for how Messages fields compare to Chat Completions and Responses.
+
 ### Stop Reasons
 
 | Stop Reason | Description |

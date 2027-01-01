@@ -107,6 +107,7 @@ Use the jump list below to navigate the long-form reference quickly.
     - [Legacy delta field compatibility](#legacy-delta-field-compatibility)
   </Accordion>
   <Accordion title="Other">
+    - [Usage and Token Counting](#usage-and-token-counting)
     - [Service tiers (Flex and Fast/Priority)](#service-tiers-priority)
     - [Compressed Request Bodies](#compressed-request-bodies)
     - [Performance Benchmarks](#performance-benchmarks)
@@ -1693,6 +1694,59 @@ Older clients that expect the legacy `reasoning_content` field can opt in per re
 
 - GPU-TEE models (`phala/*`) require byte-for-byte SSE passthrough for signature verification. For those models, streaming cannot be filtered; the suffix has no effect on the streaming bytes.
 - When assistant content is an array (e.g., vision/text parts), only text parts are filtered; images and tool/metadata content are untouched.
+
+<a id="usage-and-token-counting" />
+
+## Usage and Token Counting
+
+Non-streaming responses include a `usage` object by default. Streaming responses (`stream: true`) omit `usage` unless you send `stream_options: { "include_usage": true }` or `usage: { "include": true }` (prompt-caching helpers also enable usage automatically). On streams, `usage` arrives on the final chunk alongside `finish_reason` or on a trailing chunk before `data: [DONE]`.
+
+To include settled billing in `usage.cost` on non-streaming requests, send `"include_usage": true` or `usage: { "include": true }`. NanoGPT waits briefly for billing settlement before returning the response. If billing settles asynchronously or the stream disconnects, capture the server-generated `X-Request-ID` header and query [Request Billing](/api-reference/endpoint/request-billing).
+
+### Chat Completions `usage` Fields
+
+| Field | Type | Inclusion and semantics |
+| --- | --- | --- |
+| `prompt_tokens` | integer | Total input tokens processed, including cached tokens on OpenAI-style routes. |
+| `input_tokens` | integer | Derived uncached input tokens: `max(0, prompt_tokens - cache_creation_input_tokens - cache_read_input_tokens)`. Do not add `input_tokens` and `prompt_tokens` together. |
+| `completion_tokens` | integer | Total output tokens generated. Includes reasoning tokens when the model reasons. |
+| `total_tokens` | integer | Total tokens for the request (`prompt_tokens + completion_tokens`, or the provider-reported total). |
+| `prompt_tokens_details.cached_tokens` | integer | Input tokens served from prompt cache (subset of `prompt_tokens`). |
+| `prompt_tokens_details.audio_tokens` | integer | Audio input tokens when audio input is used (`0` otherwise). |
+| `cache_creation_input_tokens` | integer | Input tokens written to prompt cache on this request (`0` when unused). |
+| `cache_read_input_tokens` | integer | Input tokens read from prompt cache on this request (`0` when unused). |
+| `completion_tokens_details.reasoning_tokens` | integer | Reasoning tokens included inside `completion_tokens`. Omitted when reasoning ran without a provider count rather than reported as `0`. |
+| `completion_tokens_details.audio_tokens` | integer | Audio output tokens (`0` when unused). |
+| `completion_tokens_details.accepted_prediction_tokens` | integer | Accepted predicted output tokens (`0` when unused). |
+| `completion_tokens_details.rejected_prediction_tokens` | integer | Rejected predicted output tokens (`0` when unused). |
+| `reasoning_tokens` | integer | Top-level mirror of `completion_tokens_details.reasoning_tokens`. Included in `completion_tokens` (do not add them again) and omitted when reasoning ran without a provider count. |
+| `citation_tokens` | integer | Citation tokens when reported by search-enabled models (`0` otherwise). |
+| `num_search_queries` | integer | Number of search queries executed when reported (`0` otherwise). |
+| `cost` | number | Exact settled charge when billing completes before response delivery. May be omitted if billing finishes asynchronously. |
+| `currency` | string | Currency for `usage.cost`: `"USD"` or `"XNO"` (Nano balance). |
+
+### `x_nanogpt_pricing` Extension
+
+Responses can also include top-level `x_nanogpt_pricing` (on the final chunk only when streaming):
+
+- **Core fields:** `amount`, `currency`, and optional sanitized `error` (`{ status?, message }`).
+- **Common optional fields:** `cost`, `paymentSource`, `inputTokens`, `outputTokens`, `cacheCost`, `cacheCreationInputTokens`, `cacheReadInputTokens`, `cacheTTL`, `billedToTeam`, `billedTeamId`, `billedTeamName`, `requestId` (identifying the winning attempt after a model fallback), and `isEstimate` (when `true`, do not treat the estimate as a finalized charge).
+
+Clients should ignore unknown keys in both `usage` and `x_nanogpt_pricing`.
+
+### Token Counting Across Endpoints
+
+Token fields follow each API surface's native convention. In particular, `input_tokens` is **uncached** on Chat Completions and Messages, but **total (including cached)** on Responses:
+
+| Endpoint | Input field(s) | Includes cached tokens? | Output and reasoning tokens | Total field |
+| --- | --- | --- | --- | --- |
+| `POST /api/v1/chat/completions` | `prompt_tokens` (total); `input_tokens` (uncached) | `prompt_tokens` includes cache writes/reads; `input_tokens` excludes them | `completion_tokens` includes `reasoning_tokens` (and `completion_tokens_details.reasoning_tokens`); both reasoning fields are omitted when unknown | `total_tokens` (`prompt_tokens + completion_tokens`) |
+| `POST /api/v1/messages` | `input_tokens` (uncached), `cache_creation_input_tokens`, `cache_read_input_tokens` | No. Total input = `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` | `output_tokens` includes extended thinking tokens | None (sum input and output fields) |
+| `POST /api/v1/responses` | `input_tokens` (total) | Yes. Includes `input_tokens_details.cached_tokens` | `output_tokens` includes `output_tokens_details.reasoning_tokens` (reported as `0` when unknown) | `total_tokens` (`input_tokens + output_tokens`) |
+| `GET /api/v1/usage` | `inputTokens` | Aggregate billable input tokens | `outputTokens` (may already include `reasoningTokens`; do not add them again) | `totalTokens` (`inputTokens + outputTokens`) |
+| `GET /api/v1/usage/requests/{request_id}` | `usage.input_tokens` (nullable) | Recorded accounting input tokens | `usage.output_tokens` (nullable; may already include `usage.reasoning_tokens`; do not add them again) | None |
+
+For pre-flight input token estimates in Anthropic Messages format, see [`POST /api/v1/messages/count_tokens`](/api-reference/endpoint/messages-count-tokens). For streaming chunk examples, see [Streaming Protocol](/api-reference/miscellaneous/streaming-protocol#usage-in-streaming).
 
 <a id="service-tiers-priority" />
 

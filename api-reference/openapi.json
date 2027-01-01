@@ -4935,6 +4935,52 @@
         }
       }
     },
+    "/v1/messages/count_tokens": {
+      "post": {
+        "operationId": "countMessageTokens",
+        "tags": ["Anthropic"],
+        "summary": "Estimate input tokens for an Anthropic Messages request",
+        "description": "Returns a local input token estimate for an Anthropic Messages-format request (system, messages, tools, and tool_choice). Uses local cl100k tokenization plus Claude calibration up to 8,192 text characters (8 KiB) and switches to a fast ceil(text_chars / 4) approximation with fixed low-detail media allowances above 8 KiB. Does not invoke an upstream model or bill your balance.",
+        "security": [
+          { "bearerAuth": [] },
+          { "apiKeyAuth": [] }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AnthropicCountTokensRequest" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Estimated input token count",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AnthropicCountTokensResponse" }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request (invalid payload or exceeded message, system, block, tool, or text limits)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "413": {
+            "description": "Payload Too Large (request body exceeds 1.5 MiB)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "415": {
+            "description": "Unsupported Media Type (requires identity or gzip with JSON Content-Type)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          },
+          "429": {
+            "description": "Too Many Requests (rate limit: 120 requests per minute per caller)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+          }
+        }
+      }
+    },
     "/v1/responses": {
       "post": {
         "description": "Create a response with the OpenAI-compatible Responses API. Compatible models can use the Responses-only hosted tool-search pilot by adding a nanogpt:tool_search or tool_search entry and marking function tools with defer_loading: true. The NanoGPT Advisor extension is available for non-streaming, foreground, platform-billed pay-as-you-go API-key requests that do not use client tools, structured output, inline moderation, BYOK, accountless payment, memory, or server-side content enhancements.",
@@ -9130,9 +9176,122 @@
           "model": { "type": "string" },
           "content": { "type": "array", "items": { "type": "object", "additionalProperties": true } },
           "stop_reason": { "type": ["string", "null"] },
-          "usage": { "type": "object", "additionalProperties": true }
+          "usage": {
+            "type": "object",
+            "description": "Anthropic-format token usage. input_tokens counts uncached input tokens only (excluding cache_creation_input_tokens and cache_read_input_tokens); output_tokens includes extended thinking tokens.",
+            "additionalProperties": true,
+            "properties": {
+              "input_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Uncached input tokens only (excludes cache_creation_input_tokens and cache_read_input_tokens)."
+              },
+              "output_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Output tokens generated, including extended thinking tokens."
+              },
+              "cache_creation_input_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Input tokens written to prompt cache on this request."
+              },
+              "cache_read_input_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Input tokens read from prompt cache on this request."
+              },
+              "cache_creation": {
+                "type": "object",
+                "description": "Breakdown of cache creation tokens by ephemeral TTL when reported.",
+                "additionalProperties": true,
+                "properties": {
+                  "ephemeral_5m_input_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Input tokens written to the 5-minute ephemeral cache."
+                  },
+                  "ephemeral_1h_input_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Input tokens written to the 1-hour ephemeral cache."
+                  }
+                }
+              },
+              "service_tier": {
+                "type": "string",
+                "description": "Effective service tier used for the request when reported."
+              }
+            }
+          }
         },
         "additionalProperties": true
+      },
+      "AnthropicCountTokensRequest": {
+        "type": "object",
+        "required": ["model", "messages"],
+        "additionalProperties": true,
+        "properties": {
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Model ID used to determine whether Claude tokenizer calibration applies.",
+            "example": "anthropic/claude-sonnet-5.5"
+          },
+          "system": {
+            "description": "Optional system prompt (string up to 65,536 characters or up to 100 text blocks).",
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "array",
+                "maxItems": 100,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "properties": {
+                    "type": { "type": "string" },
+                    "text": { "type": "string" }
+                  }
+                }
+              }
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "Conversation messages in Anthropic format (up to 200 messages, 100 content blocks per message, 1,000 blocks total, 100 image/document blocks total).",
+            "items": {
+              "type": "object",
+              "additionalProperties": true,
+              "properties": {
+                "role": { "type": "string" },
+                "content": {}
+              }
+            }
+          },
+          "tools": {
+            "type": "array",
+            "maxItems": 1024,
+            "description": "Optional tool definitions (up to 1,024 tools and 1 MiB serialized JSON).",
+            "items": { "type": "object", "additionalProperties": true }
+          },
+          "tool_choice": {
+            "description": "Optional tool_choice configuration (up to 16,384 characters of serialized JSON)."
+          }
+        }
+      },
+      "AnthropicCountTokensResponse": {
+        "type": "object",
+        "required": ["input_tokens"],
+        "additionalProperties": false,
+        "properties": {
+          "input_tokens": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Estimated total input tokens for system, messages, tools, and tool_choice.",
+            "example": 123
+          }
+        }
       },
       "ChatCompletionResponse": {
         "type": "object",
@@ -9259,51 +9418,106 @@
           },
           "usage": {
             "type": "object",
+            "additionalProperties": true,
             "properties": {
               "prompt_tokens": {
                 "type": "integer",
-                "description": "Number of tokens in the prompt"
+                "minimum": 0,
+                "description": "Total input tokens in the prompt (includes cached tokens on OpenAI-style routes)."
+              },
+              "input_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Derived uncached input tokens: max(0, prompt_tokens - cache_creation_input_tokens - cache_read_input_tokens). Do not add to prompt_tokens."
               },
               "prompt_tokens_details": {
                 "type": "object",
-                "description": "Optional details about prompt token accounting",
+                "description": "Optional details about prompt token accounting.",
+                "additionalProperties": true,
                 "properties": {
                   "cached_tokens": {
                     "type": "integer",
-                    "description": "Cached input tokens (when prompt caching is used)"
+                    "minimum": 0,
+                    "description": "Cached input tokens served from prompt cache (subset of prompt_tokens)."
+                  },
+                  "audio_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Audio input tokens when audio input is used."
                   }
                 }
               },
               "cache_creation_input_tokens": {
                 "type": "integer",
-                "description": "Input tokens written to cache on this request (when prompt caching is used)"
+                "minimum": 0,
+                "description": "Input tokens written to prompt cache on this request."
               },
               "cache_read_input_tokens": {
                 "type": "integer",
-                "description": "Input tokens read from cache on this request (when prompt caching is used)"
+                "minimum": 0,
+                "description": "Input tokens read from prompt cache on this request."
               },
               "completion_tokens": {
                 "type": "integer",
-                "description": "Number of tokens in the completion"
+                "minimum": 0,
+                "description": "Total output tokens in the completion (includes reasoning tokens when the model reasons)."
               },
               "completion_tokens_details": {
                 "type": "object",
-                "description": "Optional breakdown of completion token accounting",
+                "description": "Optional breakdown of completion token accounting.",
                 "additionalProperties": true,
                 "properties": {
                   "reasoning_tokens": {
                     "type": "integer",
-                    "description": "Reasoning tokens within the completion (when reported)"
+                    "minimum": 0,
+                    "description": "Reasoning tokens included in completion_tokens. Omitted when reasoning ran without a provider count."
+                  },
+                  "audio_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Audio output tokens when audio output is used."
+                  },
+                  "accepted_prediction_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Accepted predicted output tokens."
+                  },
+                  "rejected_prediction_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Rejected predicted output tokens."
                   }
                 }
               },
               "reasoning_tokens": {
                 "type": "integer",
-                "description": "Reasoning tokens within the completion (when reported)"
+                "minimum": 0,
+                "description": "Top-level mirror of completion_tokens_details.reasoning_tokens (included in completion_tokens; omitted when reasoning ran without a provider count)."
+              },
+              "citation_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Citation tokens when reported by search-enabled models."
+              },
+              "num_search_queries": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Number of search queries executed when reported by search-enabled models."
               },
               "total_tokens": {
                 "type": "integer",
-                "description": "Total number of tokens used"
+                "minimum": 0,
+                "description": "Total tokens used (prompt_tokens + completion_tokens, or provider-reported total)."
+              },
+              "cost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Exact settled charge when billing completes before response delivery."
+              },
+              "currency": {
+                "type": "string",
+                "enum": ["USD", "XNO"],
+                "description": "Currency for usage.cost (USD or XNO)."
               }
             }
           },
@@ -13710,7 +13924,82 @@
             "items": { "type": "object", "additionalProperties": true }
           },
           "output_text": { "type": "string" },
-          "usage": { "type": "object", "additionalProperties": true },
+          "usage": {
+            "type": "object",
+            "description": "Responses-format token usage. input_tokens includes cached_tokens; output_tokens includes reasoning_tokens.",
+            "additionalProperties": true,
+            "properties": {
+              "input_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Total input tokens processed, including input_tokens_details.cached_tokens."
+              },
+              "output_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Total output tokens generated, including output_tokens_details.reasoning_tokens."
+              },
+              "total_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Total tokens (max of input_tokens + output_tokens and provider-reported total)."
+              },
+              "input_tokens_details": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "cached_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Subset of input_tokens served from prompt cache."
+                  },
+                  "audio_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Audio input tokens when audio input is used."
+                  },
+                  "cache_write_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Input tokens written to prompt cache when reported by the route."
+                  },
+                  "cache_write_tokens_details": {
+                    "type": "object",
+                    "additionalProperties": true,
+                    "properties": {
+                      "ttl_30m_tokens": { "type": "integer", "minimum": 0 },
+                      "ttl_12h_tokens": { "type": "integer", "minimum": 0 }
+                    }
+                  }
+                }
+              },
+              "output_tokens_details": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "reasoning_tokens": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "Subset of output_tokens used for reasoning. Reported as 0 when unknown because the Responses schema requires a number."
+                  }
+                }
+              },
+              "cost": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Optional charge amount when attached by compatible routes."
+              },
+              "cost_usd": {
+                "type": "number",
+                "minimum": 0,
+                "description": "Optional USD charge amount when attached by compatible routes."
+              },
+              "is_byok": {
+                "type": "boolean",
+                "description": "Optional indicator that the request ran on a BYOK provider key."
+              }
+            }
+          },
           "error": { "type": "object", "additionalProperties": true },
           "incomplete_details": { "type": "object", "additionalProperties": true },
           "metadata": { "type": "object", "additionalProperties": true },
