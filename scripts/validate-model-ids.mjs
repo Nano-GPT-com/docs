@@ -49,6 +49,8 @@ function looksLikeModelId(token) {
   if (token.startsWith('@')) return false;
   if (token.startsWith('http://') || token.startsWith('https://')) return false;
   if (token.startsWith('/')) return false;
+  // The NanoGPT routing prefix literal `nanogpt/` is a prefix, not a full model ID.
+  if (token === 'nanogpt/') return false;
   if (!MODEL_FAMILY_RE.test(token)) return false;
   if (!(/[/:-]/.test(token) || /\d/.test(token))) return false;
   return true;

@@ -1,11 +1,114 @@
 ---
 title: 'For Providers'
-description: 'Information for model providers'
+description: 'Provider onboarding guide and OpenAI/OpenRouter-compatible /v1/models integration specification'
 ---
 
 If you provide model inference, sign in to the [supplier portal](https://nano-gpt.com/supplier-portal) for self-serve onboarding. Submit your OpenAI-compatible endpoint, pricing, privacy terms and a restricted test key. Only enter the key in the portal.
 
 On submission, the sandbox tests your first listed model or discovers one from `/v1/models`. It checks chat, tool calls and streaming. Staff review is required before live traffic can start.
+
+## Provider integration specification
+
+If your API already exposes an OpenAI-compatible and OpenRouter-compatible `/v1/models` catalog endpoint, you can point NanoGPT directly at your `/v1` base URL without entering individual models or Hugging Face checkpoints by hand.
+
+### 1. Endpoint and authentication requirements
+
+- **API base URL**: Must be a public HTTPS domain on port `443` or `8443` (for example `https://api.your-host.com/v1`). Raw IP literals, `localhost`, private or internal domains, credentials in URLs, query strings, and fragments are rejected.
+- **Catalog pull (`GET <API base URL>/models`)**: During manual staff review, NanoGPT fetches `GET <API base URL>/models`. Bearer authentication (`Authorization: Bearer <test API key>`) is enabled by default (recommended if your catalog requires authentication or returns account-specific models and pricing). Uncheck that option on the intake form if you want NanoGPT to send an anonymous (unauthenticated) catalog request.
+- **Sandbox and staff review**: NanoGPT runs an automatic sandbox test when you submit your application. Staff review your model catalog separately before live traffic can start.
+
+### 2. OpenAI and OpenRouter-compatible `/v1/models` catalog schema
+
+NanoGPT aligns with the standard OpenRouter-compatible `/v1/models` response structure (`id`, `name`, `hugging_face_id`, `context_length`, `pricing`, `architecture`, `top_provider`, and `supported_parameters`). During staff review, the automated catalog probe requires a direct HTTP `200` JSON response with a `data` array, prohibits HTTP redirects (`3xx`), enforces a `64 KiB` (`65,536`-byte) maximum response body size, and applies a `5`-second connect timeout and `10`-second total request timeout. Larger catalogs or endpoints that redirect fail the automated intake probe; serve a direct HTTP `200` response within `64 KiB` (for example by scoping the catalog returned to your test API key).
+
+| Field | Status | Expected format |
+| --- | --- | --- |
+| `id` | Required | Exact OpenAI-compatible model ID accepted by your `/v1/chat/completions` endpoint (for example: `deepseek/deepseek-v3.2`). |
+| `name` | Recommended | Human-readable model display name (for example: `DeepSeek: DeepSeek V3.2`). |
+| `hugging_face_id` | Recommended | Upstream Hugging Face checkpoint ID in `org/repo` or `org/repo@revision` format (for example: `deepseek-ai/DeepSeek-V3.2`). `huggingface_id` is also recognized. |
+| `context_length` | Recommended | Maximum context window in tokens (integer). Can also be mirrored under `top_provider.context_length`. |
+| `top_provider.max_completion_tokens` | Recommended | Maximum output tokens per completion (integer), plus `top_provider.is_moderated`. Top-level `max_completion_tokens` or `max_output_tokens` is also recognized. |
+| `pricing` | Recommended | Standard catalog pricing uses USD per token as decimal strings: `prompt`, `completion`, and optional `input_cache_read` / `input_cache_write` (for example `"0.00000012"` = $0.12 / 1M tokens). If returning per-million rates instead, include `unit: "per_million_tokens"` and `currency: "USD"`. |
+| `architecture` | Recommended | Object with `modality` (for example `"text->text"` or `"text+image->text"`), `input_modalities`, `output_modalities`, `tokenizer`, and `instruct_type`. |
+| `supported_parameters` | Recommended | Array of supported OpenAI-compatible request parameters such as `tools`, `tool_choice`, `response_format`, `structured_outputs`, `reasoning`, `reasoning_effort`, `include_reasoning`, `max_completion_tokens`, `temperature`, and `top_p`. |
+| `reasoning` / `default_parameters` | Optional | Reasoning behavior (`mandatory`, `default_enabled`, `supported_efforts`, `default_effort`) and default sampling parameters. |
+| `quantization` / `regions` / `zdr_supported` | Optional | Serving precision (`fp8`, `bf16`, `fp16`), serving regions (for example `["EU", "US-East"]`), and ZDR/TEE hints. ZDR eligibility on NanoGPT still requires manual DPA and privacy review. |
+
+#### Example `/v1/models` JSON response
+
+Pricing values in the standard catalog format are USD per token as decimal strings (for example `"0.00000012"` equals $0.12 per 1M input tokens, and `"0.00000003"` equals $0.03 per 1M cached read tokens).
+
+```json
+{
+  "data": [
+    {
+      "id": "deepseek/deepseek-v3.2",
+      "canonical_slug": "deepseek/deepseek-v3.2",
+      "hugging_face_id": "deepseek-ai/DeepSeek-V3.2",
+      "is_open_weight": true,
+      "name": "DeepSeek: DeepSeek V3.2",
+      "created": 1764547200,
+      "description": "Open-weight reasoning and coding model served in FP8.",
+      "context_length": 131072,
+      "architecture": {
+        "modality": "text->text",
+        "input_modalities": ["text"],
+        "output_modalities": ["text"],
+        "tokenizer": "DeepSeek",
+        "instruct_type": null
+      },
+      "pricing": {
+        "prompt": "0.00000012",
+        "completion": "0.00000028",
+        "input_cache_read": "0.00000003",
+        "input_cache_write": "0.00000015"
+      },
+      "top_provider": {
+        "context_length": 131072,
+        "max_completion_tokens": 16384,
+        "is_moderated": false
+      },
+      "per_request_limits": null,
+      "supported_parameters": [
+        "max_completion_tokens",
+        "max_tokens",
+        "reasoning",
+        "reasoning_effort",
+        "response_format",
+        "structured_outputs",
+        "temperature",
+        "tool_choice",
+        "tools",
+        "top_p"
+      ],
+      "default_parameters": {
+        "temperature": 1,
+        "top_p": 0.95
+      },
+      "reasoning": {
+        "mandatory": false,
+        "default_enabled": false,
+        "supported_efforts": ["low", "medium", "high"],
+        "default_effort": "medium"
+      },
+      "quantization": "fp8",
+      "regions": ["EU", "US-East"],
+      "zdr_supported": true
+    }
+  ]
+}
+```
+
+### 3. Serving quality, privacy, DPA, and operational details
+
+Alongside your API base URL and test API key on the supplier intake form, NanoGPT staff reviews:
+
+- Exact upstream checkpoint (`hugging_face_id`) and serving precision (such as FP8, BF16, or FP16).
+- Accurate `context_length`, `top_provider.max_completion_tokens`, and `supported_parameters` (tools, structured outputs, reasoning controls).
+- Transparent prompt, completion, and prompt-caching rates, plus realistic concurrency and RPM ceilings once approved for live routing.
+- Signed DPA (uploaded as a PDF to private quarantine, max 4 MiB, or linked via a verified HTTPS URL).
+- Data residency regions where GPU clusters run, plus ZDR, zero-logging, and no-training attestations (all endpoints start as `NON_ZDR` until staff countersigns your DPA and approves privacy evidence).
+- Dedicated technical and billing contacts for routing notices, incident coordination, and payout statements.
 
 ## What we look for
 

@@ -33,6 +33,10 @@ For non‑Anthropic models, NanoGPT transparently translates the request to an O
   Decision models (Jev, Liquid D1, PPLX Decider v1.2, Clef and Clef Flash) use `output_config.format: {"type":"questions","questions":{...}}`, accept only non-streaming user text, and return the answer object as JSON text in `content[0].text`. See [Decisions](/api-reference/endpoint/decisions) for complete examples and limitations.
 </Note>
 
+<Note>
+  **Coding Router:** Bridged `/api/v1/messages` requests accept `coding-router`, `coding-router:low`, `coding-router:medium`, `coding-router:high`, and `coding-router:max` (or `nanogpt/`-prefixed forms) using model-ID tier suffixes only. Body tier, `min_coding_score`, and `plugins` overrides are not forwarded on `/api/v1/messages`, and responses echo the requested `model` string. See [Coding Router](/api-reference/miscellaneous/coding-router).
+</Note>
+
 This endpoint supports:
 
 - Text generation (streaming and non-streaming)

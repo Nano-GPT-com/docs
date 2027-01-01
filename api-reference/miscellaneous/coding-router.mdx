@@ -1,0 +1,172 @@
+---
+title: "Coding Router"
+description: "Route coding requests to benchmark-ranked visible models by tier or score floor, with bounded cross-tier outage fallback and serving-model billing."
+---
+
+## Overview
+
+Coding Router selects a concrete, visible NanoGPT catalog model for coding requests using NanoGPT's openly licensed coding benchmark ranking and live billed rates.
+
+Request any of the five Coding Router model IDs on `POST /api/v1/chat/completions` (or bridged `POST /api/v1/responses` and `POST /api/v1/messages`; see [Endpoints](#compatibility-and-limitations)):
+
+| Request model ID | Public catalog ID (`GET /api/v1/models`) | Effective tier | Selection rule |
+| --- | --- | --- | --- |
+| `coding-router` | `nanogpt/coding-router` | `high` (default) | Lowest-cost eligible ranked model with coding score `>= 0.66` |
+| `coding-router:low` | `nanogpt/coding-router:low` | `low` | Lowest-cost eligible ranked model across the ranked coding pool (`>= 0`) |
+| `coding-router:medium` | `nanogpt/coding-router:medium` | `medium` | Lowest-cost eligible ranked model with coding score `>= 0.33` |
+| `coding-router:high` | `nanogpt/coding-router:high` | `high` | Lowest-cost eligible ranked model with coding score `>= 0.66` |
+| `coding-router:max` | `nanogpt/coding-router:max` | `max` | Highest-ranked coding model regardless of price |
+
+Requests accept the unprefixed IDs (`coding-router`, `coding-router:low`, `coding-router:medium`, `coding-router:high`, `coding-router:max`) as well as `nanogpt/`-, `nano-gpt/`-, or `nano/`-prefixed forms (for example `nanogpt/coding-router:high`). All five entries are API-only catalog entries (`visible: true`, `apiOnly: true`) listed under the `nanogpt/` prefix in `GET /api/v1/models`.
+
+## How model selection works
+
+NanoGPT ranks visible, non-disabled, non-API-only text models using its openly licensed coding benchmark ranking and assigns each candidate a normalized `0` to `1` score by visible rank position (`1` for the top-ranked visible coding model down to `0` for the last). Candidate pricing uses NanoGPT's live billed per-1M token rates (including active Auto tariffs):
+
+- `low`: selects the cheapest eligible model in the ranked coding pool.
+- `medium`: selects the cheapest eligible model with normalized score `>= 0.33` (top two-thirds of the visible coding ranking).
+- `high`: selects the cheapest eligible model with normalized score `>= 0.66` (top third of the visible coding ranking). This is the default when calling bare `coding-router`.
+- `max`: selects the highest-ranked coding model regardless of price.
+
+If no candidate reaches the `medium` or `high` threshold, the router selects the top-ranked candidate. If the live benchmark cache is temporarily unavailable, the router falls back to NanoGPT's static coding ranking. In regions where Anthropic models are restricted, Claude models are excluded from both primary selection and fallback ranking.
+
+## Request examples
+
+### Using a tier suffix
+
+```bash
+curl https://api.nano-gpt.com/api/v1/chat/completions \
+  -H "Authorization: Bearer $NANOGPT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "coding-router:medium",
+    "messages": [
+      {
+        "role": "user",
+        "content": "Write a TypeScript helper that retries an async function with exponential backoff."
+      }
+    ]
+  }'
+```
+
+### Overriding tier or minimum score in the request body
+
+```bash
+curl https://api.nano-gpt.com/api/v1/chat/completions \
+  -H "Authorization: Bearer $NANOGPT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "coding-router",
+    "min_coding_score": 0.33,
+    "messages": [
+      {
+        "role": "user",
+        "content": "Refactor this SQL query to avoid a full table scan."
+      }
+    ]
+  }'
+```
+
+### Using the `plugins` array
+
+```bash
+curl https://api.nano-gpt.com/api/v1/chat/completions \
+  -H "Authorization: Bearer $NANOGPT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "coding-router",
+    "plugins": [
+      {
+        "id": "pareto-router",
+        "min_coding_score": 0.66
+      }
+    ],
+    "messages": [
+      {
+        "role": "user",
+        "content": "Debug why this Rust lifetime annotation fails to compile."
+      }
+    ]
+  }'
+```
+
+## Request parameters
+
+Explicit request-body parameters override any `:low`, `:medium`, `:high`, or `:max` suffix on the `model` field (for example, `model: "coding-router:low"` with `coding_router_tier: "max"` selects `max`).
+
+Parameters are evaluated in the following precedence order on `POST /api/v1/chat/completions`:
+
+| Priority | Parameter | Type | Accepted values |
+| ---: | --- | --- | --- |
+| 1 | `coding_router_tier` (`codingRouterTier`) | string | `"low"`, `"medium"`, `"high"`, `"max"` |
+| 2 | `router_tier` (`routerTier`) | string | `"low"`, `"medium"`, `"high"`, `"max"` |
+| 3 | `coding_router` (`codingRouter`) | string or object | Tier string, or object with `tier`, `level`, `effort`, `min_coding_score`, or `minCodingScore` |
+| 4 | `pareto_router` (`paretoRouter`) | string or object | Tier string, or object with `tier`, `level`, `effort`, `min_coding_score`, or `minCodingScore` |
+| 5 | `min_coding_score` (`minCodingScore`) | number | Finite number in `[0, 1]` (OpenAPI schema type is `number`; runtime also leniently accepts numeric strings such as `"0.66"`) |
+| 6 | `plugins[]` | array of objects | First matching entry with `id` (or `name`) equal to `"pareto-router"`, `"pareto-code"`, or `"coding-router"` containing `tier`, `level`, `effort`, `min_coding_score`, or `minCodingScore` |
+
+### `min_coding_score` mapping and validation
+
+`min_coding_score` is typed as a JSON `number` in `[0, 1]` in the OpenAPI schema (the runtime also leniently parses numeric strings such as `"0.66"`):
+
+- `0 <= score < 0.33`: selects `low`
+- `0.33 <= score < 0.66`: selects `medium`
+- `0.66 <= score <= 1`: selects `high`
+
+Unrecognized body tier strings and out-of-range or non-finite `min_coding_score` values (`< 0`, `> 1`, `NaN`) are ignored and fall through to the next precedence source, the model suffix, or the default `high` tier. `min_coding_score` cannot select `max`; request `coding-router:max` or set a tier parameter to `"max"` to always pick the top-ranked coding model.
+
+### Price ceiling with `provider.max_price`
+
+Sending `provider.max_price` alone on a Coding Router request (without provider pins, routing sorts, exclusions, `allow_fallbacks`, `require_parameters`, or `quantizations`) caps the request and intersects with the primary model's billed rate for cross-tier outage recovery without triggering explicit provider selection or its 5% surcharge.
+
+## Cross-tier outage fallback
+
+When the primary selected model suffers a transient upstream outage before response delivery, Coding Router can automatically recover using up to **2 nearby cross-tier fallback models**.
+
+### How fallback candidates are chosen
+
+1. NanoGPT first looks for ranked visible models that score strictly above the next lower tier's winner (or any ranked model for `low`) and cost no more than the primary model, ordered by dimensionless relative price and score distance from the primary pick.
+2. If fewer than 2 candidates qualify, NanoGPT fills remaining slots (up to 2 total) from distinct lower-tier winners (`max` falls back through `high`, `medium`, `low`; `high` through `medium`, `low`; `medium` through `low`; or static tier picks when the ranking cache is unavailable).
+3. Before dispatch, each fallback candidate is filtered against the request's feature compatibility (tools, `tool_choice`, `parallel_tool_calls`, `response_format`, structured outputs, media inputs, and normalized thinking/reasoning controls), context window, API-key model allowlist, ZDR/privacy policy, native OpenAI web search compatibility when active, subscription/free coverage (when the primary model is covered by an active subscription), exclusive BYOK coverage (unless overridden by a team BYOK policy), saved per-model provider constraints (skipping candidates with their own hard provider pins, exclusions, or `enableFallback: false`), and native app client rules.
+4. Every fallback model and recovery lane is price-capped at the primary model's billed per-1M prompt and completion rate (taking the lower of the base rate and any cheaper active service-tier rate such as Flex, and intersected with `provider.max_price` if supplied).
+
+### When recovery triggers
+
+Cross-tier outage recovery runs only on retryable upstream failures before delivery:
+
+- HTTP `408`, `429` (rate limits), or `5xx` (such as `503` provider outages)
+- Upstream stream failures before output delivery
+- Upstream transport or timeout errors
+
+Recovery does **not** trigger on terminal or caller-correctable errors such as HTTP `400` validation errors, `context_length_exceeded`, host content refusals, explicit `retryable: false` upstream errors, terminal generation errors, DPA-only mode, or client-aborted requests.
+
+Cross-tier outage fallback is disabled when:
+
+- BYOK is enabled for the request
+- An explicit provider pin or chargeable provider selection is active (`X-Provider`, body `provider` string or hard pin)
+- `provider.allow_fallbacks` is `false`
+
+Caller reasoning and thinking controls (including `:thinking` suffixes and normalized `reasoning` / `thinking` / `reasoning_effort` settings) are preserved across recovery attempts.
+
+## Billing
+
+- **Serving-model winner billing**: You are billed at the concrete model that actually answered the request, never at a virtual router rate. When outage recovery switches to a fallback model, billing uses the serving winner's rate and captured pricing metadata rather than the failed primary model's quote.
+- **Recovered partial-stream aborts**: If a stream is recovered on a cross-tier fallback model and later aborts mid-stream (for example due to a client disconnect or duration deadline), partial-stream abort settlement bills at the serving winner model's rate rather than the failed primary model's rate.
+- **Non-stream pending estimates**: Non-streaming responses aggregated over forced upstream streaming also compute estimates from the serving winner's billing model and rate.
+- **Subscriptions**: Router IDs are virtual selectors; subscription eligibility is determined by the resolved concrete model. If the resolved primary model is covered by your active subscription (and pay-as-you-go override is not active), subscription coverage applies and any cross-tier fallback candidates are restricted to subscription-covered or free models.
+
+## Response attribution and headers
+
+- **`POST /api/v1/chat/completions`**: Both streaming and non-streaming responses echo the visible concrete model ID that answered (including any recovery winner), not `coding-router`. Streaming responses include `X-Requested-Model` (for example `coding-router:low`) and `X-Resolved-Model` (the visible concrete model that answered). Only `X-NanoGPT-*` and `X_NanoGPT_*` headers are stripped on whitelabel responses; `X-Requested-Model` and `X-Resolved-Model` remain present.
+- **`POST /api/v1/responses`**: Bridged Responses payloads echo the requested router ID normalized to its public `nanogpt/coding-router*` form (for example, bare `coding-router:low` is echoed as `nanogpt/coding-router:low`) rather than the concrete serving model, and do not forward `X-Requested-Model` or `X-Resolved-Model` headers.
+- **`POST /api/v1/messages`**: Bridged Messages payloads preserve the exact requested `model` string rather than echoing the concrete serving model, do not forward `X-Requested-Model` or `X-Resolved-Model` headers, and buffer initial SSE chunks for routed models until resolved-model metadata arrives to preserve thinking-block ordering.
+- **Generation lookup**: `GET /api/v1/generation?id=...` records `router` as the public coding-router identifier (for example `coding-router`) and `model` as the visible concrete model that answered.
+
+## Compatibility and limitations
+
+- **Endpoints**: Full parameter support (tier suffixes, top-level tier/`min_coding_score` fields, `plugins`, `provider.max_price`, and cross-tier outage recovery) runs on `POST /api/v1/chat/completions`. Bridged `POST /api/v1/responses` requests accept all five `coding-router*` model IDs (including `nanogpt/`-prefixed forms), `plugins` entries (`pareto-router`, `pareto-code`, `coding-router`), and `provider`; top-level `coding_router_tier`, `router_tier`, `coding_router`, `pareto_router`, and `min_coding_score` body fields are specific to `POST /api/v1/chat/completions`. Bridged `POST /api/v1/messages` requests accept all five `coding-router*` model IDs using model-ID tier suffixes only; `plugins` and coding-router body tier/score fields are not forwarded on `/api/v1/messages`, and initial SSE chunks are buffered until resolved-model metadata arrives to preserve thinking-block ordering.
+- **Model suffixes**: Coding Router IDs compose with supported add-on suffixes such as `:thinking`, `:reasoning-exclude`, `:online` / `:online/<provider>`, `:memory` / `:memory-<days>`, and routing suffixes. Unrecognized tier suffixes (such as `coding-router:premium`) are not treated as Coding Router requests and fail model lookup.
+- **Custom API-key allowlists**: Allow the router alias you want to expose on the key (for example `nanogpt/coding-router:high` or `coding-router`), because custom allowlists are checked against the requested router alias rather than only the resolved concrete model. Cross-tier fallback candidates are also checked against the key's allowlist.
+- **Zero Data Retention (ZDR)**: All five Coding Router aliases are excluded from Zero Data Retention (ZDR) catalog discovery because primary candidate selection does not pre-filter candidates for ZDR. On ZDR-required requests, the router alias passes initial admission and ZDR eligibility is enforced on the resolved concrete model, provider, and cross-tier recovery candidates (filtering recovery candidates and providers to ZDR-eligible ones; a non-ZDR primary pick can be refused). For guaranteed ZDR pre-filtering, pick a ZDR-eligible concrete model or `auto-model` instead. See [Zero Data Retention](/api-reference/miscellaneous/zero-data-retention).
+- **TEE / Private Mode**: Coding Router routes to standard visible text models, not `TEE/` attested Private Mode models.
+- **Advisor**: Coding Router IDs cannot be used as `advisor.model` in [Advisor](/api-reference/miscellaneous/advisor) requests (`advisor_model_selection_unsupported`); `advisor.model` requires an explicit non-router model ID.

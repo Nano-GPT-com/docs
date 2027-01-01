@@ -1193,6 +1193,20 @@
         "responses": {
           "200": {
             "description": "Chat completion response",
+            "headers": {
+              "X-Requested-Model": {
+                "description": "Original requested model identifier on streaming responses (for example coding-router:low). Preserved on whitelabel responses (only X-NanoGPT-* and X_NanoGPT_* headers are stripped).",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Resolved-Model": {
+                "description": "Visible concrete model that answered a routed streaming request (such as auto-model or coding-router), including any outage recovery winner. Preserved on whitelabel responses (only X-NanoGPT-* and X_NanoGPT_* headers are stripped).",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -7463,7 +7477,7 @@
         "properties": {
           "model": {
             "type": "string",
-            "description": "The model to use for completion. Required unless models is sent. The model value may include supported model suffixes, including web search (':online', ':online/<provider>'), memory (':memory', ':memory-<days>'), reasoning visibility (':reasoning-exclude'), thinking variants where listed by the model catalog (':thinking'), and provider routing preferences for eligible models (':fast', ':cheap', ':caching', etc.). Model ID or compatibility alias. Append :reasoning-effort/<effort>, where effort is none, low, medium, high, xhigh, or max, to supply a default reasoning_effort. The suffix is stripped before model routing and is not listed as a separate model. Explicit reasoning generation settings take precedence, including enabled thinking when the suffix is none. The none suffix requests disabled reasoning where supported; it does not bypass model/provider restrictions. Other effort levels remain model/provider-specific.",
+            "description": "The model to use for completion. Required unless models is sent. Coding Router IDs (`coding-router`, `coding-router:low`, `coding-router:medium`, `coding-router:high`, `coding-router:max`; published in `GET /api/v1/models` with the `nanogpt/` prefix) route coding requests to a visible model using openly licensed coding rankings and live billed rates (default `high`, optional `coding_router_tier`/`min_coding_score`/`plugins` overrides, `provider.max_price` cap without explicit provider-selection surcharge, up to 2 nearby cross-tier fallback models at or below the primary rate on transient 408/429/5xx/stream outages, and serving-model winner billing including recovered partial-stream aborts). All five Coding Router aliases are excluded from ZDR catalog discovery; on ZDR-required requests the router alias passes initial admission and ZDR eligibility is enforced on the resolved concrete model, provider, and cross-tier recovery candidates (a non-ZDR primary pick can be refused). Coding Router IDs are not TEE/Private Mode models and cannot be used as `advisor.model`. The model value may include supported model suffixes, including web search (':online', ':online/<provider>'), memory (':memory', ':memory-<days>'), reasoning visibility (':reasoning-exclude'), thinking variants where listed by the model catalog (':thinking'), and provider routing preferences for eligible models (':fast', ':cheap', ':caching', etc.). Model ID or compatibility alias. Append :reasoning-effort/<effort>, where effort is none, low, medium, high, xhigh, or max, to supply a default reasoning_effort. The suffix is stripped before model routing and is not listed as a separate model. Explicit reasoning generation settings take precedence, including enabled thinking when the suffix is none. The none suffix requests disabled reasoning where supported; it does not bypass model/provider restrictions. Other effort levels remain model/provider-specific.",
             "default": "minimax/minimax-m2.7",
             "examples": [
               "minimax/minimax-m2.7",
@@ -8162,6 +8176,69 @@
           },
           "advisor": {
             "$ref": "#/components/schemas/AdvisorConfig"
+          },
+          "coding_router_tier": {
+            "$ref": "#/components/schemas/CodingRouterTier",
+            "description": "Coding Router tier override (`low`, `medium`, `high`, or `max`). Overrides any `:low`, `:medium`, `:high`, or `:max` suffix on `coding-router`."
+          },
+          "codingRouterTier": {
+            "$ref": "#/components/schemas/CodingRouterTier",
+            "description": "CamelCase alias for `coding_router_tier`."
+          },
+          "router_tier": {
+            "$ref": "#/components/schemas/CodingRouterTier",
+            "description": "Alias for `coding_router_tier`."
+          },
+          "routerTier": {
+            "$ref": "#/components/schemas/CodingRouterTier",
+            "description": "CamelCase alias for `router_tier`."
+          },
+          "coding_router": {
+            "description": "Coding Router tier string or configuration object (`tier`, `level`, `effort`, or `min_coding_score`). Overrides the `coding-router` model suffix.",
+            "oneOf": [
+              { "$ref": "#/components/schemas/CodingRouterTier" },
+              { "$ref": "#/components/schemas/CodingRouterConfig" }
+            ]
+          },
+          "codingRouter": {
+            "description": "CamelCase alias for `coding_router`.",
+            "oneOf": [
+              { "$ref": "#/components/schemas/CodingRouterTier" },
+              { "$ref": "#/components/schemas/CodingRouterConfig" }
+            ]
+          },
+          "pareto_router": {
+            "description": "Alias for `coding_router` accepting a tier string or configuration object (`tier`, `level`, `effort`, or `min_coding_score`).",
+            "oneOf": [
+              { "$ref": "#/components/schemas/CodingRouterTier" },
+              { "$ref": "#/components/schemas/CodingRouterConfig" }
+            ]
+          },
+          "paretoRouter": {
+            "description": "CamelCase alias for `pareto_router`.",
+            "oneOf": [
+              { "$ref": "#/components/schemas/CodingRouterTier" },
+              { "$ref": "#/components/schemas/CodingRouterConfig" }
+            ]
+          },
+          "min_coding_score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Normalized coding benchmark floor in [0, 1] for `coding-router` requests (OpenAPI schema expects a JSON number; runtime also leniently parses numeric strings such as \"0.66\"). Values `< 0.33` select `low`, `0.33` to `< 0.66` select `medium`, and `>= 0.66` select `high`. Values outside [0, 1] are ignored and fall back to the next precedence source, model suffix, or default `high` tier. Cannot select `max`."
+          },
+          "minCodingScore": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "CamelCase alias for `min_coding_score`."
+          },
+          "plugins": {
+            "type": "array",
+            "description": "Optional routing plugin objects. For `coding-router` requests, an entry with `id` (or `name`) equal to `pareto-router`, `pareto-code`, or `coding-router` can supply `tier`, `level`, `effort`, `min_coding_score`, or `minCodingScore`.",
+            "items": {
+              "$ref": "#/components/schemas/CodingRouterPluginEntry"
+            }
           }
         },
         "allOf": [
@@ -8185,6 +8262,78 @@
             }
           }
         ]
+      },
+      "CodingRouterTier": {
+        "type": "string",
+        "enum": [
+          "low",
+          "medium",
+          "high",
+          "max"
+        ],
+        "description": "Coding Router tier. `low`, `medium` (`>= 0.33`), and `high` (`>= 0.66`, default for `coding-router`) pick the lowest-cost visible ranked coding model meeting the tier threshold; `max` selects the top-ranked coding model."
+      },
+      "CodingRouterConfig": {
+        "type": "object",
+        "description": "Coding Router tier and score configuration object accepted under `coding_router`, `codingRouter`, `pareto_router`, or `paretoRouter`.",
+        "properties": {
+          "tier": {
+            "$ref": "#/components/schemas/CodingRouterTier"
+          },
+          "level": {
+            "$ref": "#/components/schemas/CodingRouterTier"
+          },
+          "effort": {
+            "$ref": "#/components/schemas/CodingRouterTier"
+          },
+          "min_coding_score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Normalized coding benchmark floor in [0, 1]: `< 0.33` selects `low`, `0.33` to `< 0.66` selects `medium`, `>= 0.66` selects `high`."
+          },
+          "minCodingScore": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "CamelCase alias for `min_coding_score`."
+          }
+        },
+        "additionalProperties": true
+      },
+      "CodingRouterPluginEntry": {
+        "type": "object",
+        "description": "Plugin entry in `plugins`. Entries with `id` (or `name`) set to `pareto-router`, `pareto-code`, or `coding-router` configure Coding Router tier selection.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Plugin identifier (for Coding Router: `pareto-router`, `pareto-code`, or `coding-router`)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Optional alias for `id`."
+          },
+          "tier": {
+            "$ref": "#/components/schemas/CodingRouterTier"
+          },
+          "level": {
+            "$ref": "#/components/schemas/CodingRouterTier"
+          },
+          "effort": {
+            "$ref": "#/components/schemas/CodingRouterTier"
+          },
+          "min_coding_score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minCodingScore": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
+        },
+        "additionalProperties": true
       },
       "AdvisorConfig": {
         "type": "object",
@@ -8858,7 +9007,7 @@
           "description": "Request-level effort baseline. Keep unchanged when using inline output_config updates."
         },
           "model": { "type": "string",
-            "description": "Model ID or compatibility alias. Required unless models is sent. Append :reasoning-effort/<effort>, where effort is none, low, medium, high, xhigh, or max, to supply a default output_config.effort for enabled reasoning levels; none instead supplies thinking: { type: \"disabled\" }. The suffix is stripped before model routing and is not listed as a separate model. Explicit reasoning generation settings take precedence, including enabled thinking when the suffix is none. The none suffix requests disabled reasoning where supported; it does not bypass model/provider restrictions. Other effort levels remain model/provider-specific." },
+            "description": "Model ID or compatibility alias. Required unless models is sent. Bridged `/api/v1/messages` requests also accept Coding Router IDs (`coding-router`, `coding-router:low`, `coding-router:medium`, `coding-router:high`, `coding-router:max`, or `nanogpt/`-prefixed equivalents) using model-ID tier suffixes only; body tier, `min_coding_score`, and `plugins` overrides are not forwarded on `/api/v1/messages`, and responses echo the requested `model` string. Append :reasoning-effort/<effort>, where effort is none, low, medium, high, xhigh, or max, to supply a default output_config.effort for enabled reasoning levels; none instead supplies thinking: { type: \"disabled\" }. The suffix is stripped before model routing and is not listed as a separate model. Explicit reasoning generation settings take precedence, including enabled thinking when the suffix is none. The none suffix requests disabled reasoning where supported; it does not bypass model/provider restrictions. Other effort levels remain model/provider-specific." },
           "models": {
             "type": "array",
             "description": "Models to try in order if one fails before any output is sent. model goes first, and models can also be sent alone. At most 4 models per request. With two or more different models it needs an API key. The model that answered is billed, and so is a failed attempt its provider charged for.",
@@ -13350,7 +13499,7 @@
         "properties": {
           "model": {
             "type": "string",
-            "description": "Model ID to use for the response. Required unless models is sent. Provider-selection-capable models may include routing preference suffixes such as ':fast', ':speed', ':cheap', ':price', ':latency', ':throughput', ':floor', ':tools', ':caching', ':cache', or ':cached'. Model ID or compatibility alias. Append :reasoning-effort/<effort>, where effort is none, low, medium, high, xhigh, or max, to supply a default reasoning.effort. The suffix is stripped before model routing and is not listed as a separate model. Explicit reasoning generation settings take precedence, including enabled thinking when the suffix is none. The none suffix requests disabled reasoning where supported; it does not bypass model/provider restrictions. Other effort levels remain model/provider-specific."
+            "description": "Model ID to use for the response. Required unless models is sent. Bridged Responses requests also accept Coding Router IDs (`coding-router`, `coding-router:low`, `coding-router:medium`, `coding-router:high`, `coding-router:max`, or `nanogpt/`-prefixed equivalents) and `plugins` entries (`pareto-router`, `pareto-code`, `coding-router`); top-level `coding_router_tier`, `router_tier`, `coding_router`, `pareto_router`, and `min_coding_score` are specific to `POST /api/v1/chat/completions`, and bridged Responses payloads echo the requested router ID normalized to its public `nanogpt/coding-router*` form rather than the concrete serving model. Provider-selection-capable models may include routing preference suffixes such as ':fast', ':speed', ':cheap', ':price', ':latency', ':throughput', ':floor', ':tools', ':caching', ':cache', or ':cached'. Model ID or compatibility alias. Append :reasoning-effort/<effort>, where effort is none, low, medium, high, xhigh, or max, to supply a default reasoning.effort. The suffix is stripped before model routing and is not listed as a separate model. Explicit reasoning generation settings take precedence, including enabled thinking when the suffix is none. The none suffix requests disabled reasoning where supported; it does not bypass model/provider restrictions. Other effort levels remain model/provider-specific."
           },
           "models": {
             "type": "array",
@@ -13508,6 +13657,13 @@
           },
           "advisor": {
             "$ref": "#/components/schemas/AdvisorConfig"
+          },
+          "plugins": {
+            "type": "array",
+            "description": "Optional routing plugin objects forwarded on bridged Responses requests (for example Coding Router entries with `id` set to `pareto-router`, `pareto-code`, or `coding-router`).",
+            "items": {
+              "$ref": "#/components/schemas/CodingRouterPluginEntry"
+            }
           }
         },
         "allOf": [

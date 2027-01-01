@@ -1,0 +1,64 @@
+---
+title: 'Sim'
+description: 'Use NanoGPT models in Sim agent workflows via an OpenAI-compatible provider setup'
+---
+
+import { exampleTextModel, exampleTextModelName } from '/snippets/example-text-model.mdx';
+import ExampleModelHostNotice from '/snippets/example-model-host-notice.mdx';
+
+<ExampleModelHostNotice />
+
+## Overview
+
+[Sim](https://www.sim.ai) is an open-source visual builder for AI agent workflows. You can route Sim Agent blocks through NanoGPT to access frontier and open-weight models behind one pay-as-you-go API key with per-key spend limits and optional Zero Data Retention (ZDR).
+
+## Prerequisites
+
+- A Sim workspace (Sim Cloud or self-hosted)
+- A NanoGPT API key from [nano-gpt.com/api](https://nano-gpt.com/api)
+
+## Step 1: Create a NanoGPT API key
+
+1. Open [nano-gpt.com/api](https://nano-gpt.com/api) and create a new API key (`sk-nano-...`).
+2. Optional: configure a spend cap or enable **ZDR only** in the key's settings.
+
+## Step 2: Connect NanoGPT in Sim
+
+Until a native NanoGPT provider lands upstream in Sim, you have two ways to connect today:
+
+### Option A: Sim Cloud or self-hosted (BYOK LiteLLM, no proxy required)
+
+1. In Sim, open **Settings** -> **BYOK** -> **LiteLLM**.
+2. Point the base URL at `https://api.nano-gpt.com/api/v1` and enter your NanoGPT API key (`sk-nano-...`).
+3. Prefix model IDs with `litellm/` when configuring an Agent block (for example <code>litellm/{exampleTextModel}</code>).
+
+### Option B: Self-hosted Sim via environment variables
+
+In a self-hosted Sim deployment, you can configure either the LiteLLM provider (forwards `reasoning_effort`) or the vLLM provider (does not forward `reasoning_effort`):
+
+```bash
+# Recommended: LiteLLM provider (forwards reasoning_effort)
+LITELLM_BASE_URL=https://api.nano-gpt.com/api/v1
+LITELLM_API_KEY=sk-nano-YOUR-API-KEY
+
+# Alternative: vLLM provider (note: vLLM does not forward reasoning_effort)
+VLLM_BASE_URL=https://api.nano-gpt.com/api/v1
+VLLM_API_KEY=sk-nano-YOUR-API-KEY
+```
+
+If you already run a local LiteLLM proxy, you can also add NanoGPT in LiteLLM using our [LiteLLM guide](/integrations/litellm) and point `LITELLM_BASE_URL` at your proxy.
+
+## Step 3: Select a model in an Agent block
+
+Prefix any NanoGPT text model ID from [`GET /api/v1/models?detailed=true`](/api-reference/endpoint/models) or the [NanoGPT pricing page](https://nano-gpt.com/pricing) with `litellm/` (or `vllm/` if using the vLLM provider):
+
+- <code>litellm/{exampleTextModel}</code> ({exampleTextModelName})
+- `litellm/anthropic/claude-opus-5.6`
+- `litellm/google/gemini-flash-latest`
+
+Exclude any model marked `available: false` in the detailed catalog.
+
+## Notes
+
+- **Tool calling & structured outputs:** NanoGPT supports OpenAI-compatible tool calling and JSON schema structured outputs on capable models.
+- **Zero Data Retention:** Enable **ZDR only** on your NanoGPT API key or team settings so every workflow step stays on zero-retention routes. See [Zero Data Retention](/api-reference/miscellaneous/zero-data-retention).

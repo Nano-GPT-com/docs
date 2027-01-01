@@ -127,3 +127,57 @@ assert waits == ([7.0, 5.0] if mode == 'success' else [])
     assert.equal(result.status, 0, result.stderr);
   }
 });
+
+test('Coding Router guide is discoverable and OpenAPI accepts tier, score, and plugin controls', () => {
+  const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+  const route = 'api-reference/miscellaneous/coding-router';
+  const pages = JSON.parse(read('docs.json')).navigation.groups.flatMap(group => group.pages);
+  assert.equal(pages.filter(page => page === route).length, 1);
+  for (const page of [
+    'api-reference/text-generation',
+    'api-reference/endpoint/chat-completion',
+    'api-reference/endpoint/responses',
+    'api-reference/endpoint/messages',
+  ]) {
+    assert.ok(read(`${page}.mdx`).includes(`](/${route})`), page);
+  }
+  const guideText = read(`${route}.mdx`);
+  assert.match(guideText, /^---\ntitle: "Coding Router"\ndescription: ".+"\n---/);
+  for (const token of [
+    'coding-router',
+    'coding-router:low',
+    'coding-router:medium',
+    'coding-router:high',
+    'coding-router:max',
+    'min_coding_score',
+    'pareto-router',
+    'GET /api/v1/generation?id=...',
+  ]) {
+    assert.ok(guideText.includes(token), token);
+  }
+  assert.ok(!guideText.includes('/api/v1/generations'), 'generation lookup endpoint is singular /api/v1/generation');
+  const request = schema('ChatCompletionRequest');
+  assert.equal(request({
+    model: 'coding-router',
+    coding_router_tier: 'max',
+    min_coding_score: 0.66,
+    plugins: [{ id: 'pareto-router', min_coding_score: 0.33 }],
+    messages: [{ role: 'user', content: 'Write a parser' }],
+  }), true, JSON.stringify(request.errors));
+  assert.equal(request({
+    model: 'coding-router',
+    min_coding_score: 1.5,
+    messages: [{ role: 'user', content: 'Write a parser' }],
+  }), false);
+  assert.equal(request({
+    model: 'coding-router',
+    coding_router_tier: 'premium',
+    messages: [{ role: 'user', content: 'Write a parser' }],
+  }), false);
+  const responsesRequest = schema('ResponsesCreateRequest');
+  assert.equal(responsesRequest({
+    model: 'coding-router',
+    input: 'Write a parser',
+    plugins: [{ id: 'pareto-router', tier: 'medium' }],
+  }), true, JSON.stringify(responsesRequest.errors));
+});

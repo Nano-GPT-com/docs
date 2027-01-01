@@ -1,17 +1,37 @@
 ---
 title: 'MCP'
-description: 'Use NanoGPT via MCP-compatible clients'
+description: 'Connect to hosted NanoGPT MCP with an API key or OAuth, or run the MCP package locally.'
 ---
 
 # NanoGPT MCP Integration
 
-To search the public documentation without an API key, connect to the [Docs MCP server](/integrations/docs-mcp).
+Connect an MCP client like Claude Code or Cursor to NanoGPT using the Model Context Protocol (MCP).
 
-The NanoGPT MCP (Model Context Protocol) server allows you to use NanoGPT's AI capabilities directly from MCP-compatible clients like Claude Code, Cursor, and other AI coding assistants.
+## Connect to hosted MCP
 
-## Features
+Add `https://nano-gpt.com/api/mcp` as a **Streamable HTTP** server. Choose one sign-in method.
 
-The NanoGPT MCP server provides these tools:
+- **API key for bots, headless coding agents and automations.** [Create a NanoGPT API key](https://nano-gpt.com/api/keys) and send `Authorization: Bearer <API_KEY>` on every POST. No browser sign-in is needed.
+- **OAuth for interactive clients.** Leave the authorization header unset and follow your client's browser prompt when a tool requires sign-in.
+
+If your client supports `mcpServers` and custom headers, use this API key example. Replace `<API_KEY>` with the key from your secret store. Keep the key out of shared configuration.
+
+```json
+{
+  "mcpServers": {
+    "nanogpt": {
+      "url": "https://nano-gpt.com/api/mcp",
+      "headers": { "Authorization": "Bearer <API_KEY>" }
+    }
+  }
+}
+```
+
+To search the public documentation without an API key, connect to the separate [Docs MCP server](/integrations/docs-mcp).
+
+## Local MCP package
+
+If your client launches a local process, use the [`@nanogpt/mcp` package](https://github.com/Nano-GPT-com/nanogpt-mcp). The rest of this guide covers that package and its tools.
 
 | Area | Tools |
 |------|-------|
@@ -25,9 +45,9 @@ The NanoGPT MCP server provides these tools:
 | Model catalogs (free) | `nanogpt_list_text_models`, `nanogpt_list_image_models`, `nanogpt_list_video_models`, `nanogpt_list_3d_models`, `nanogpt_list_audio_models` |
 | Feedback (free) | `nanogpt_send_feedback`, `nanogpt_get_feedback` |
 
-Each tool describes its parameters to your agent through MCP, so the agent can call it without reading the API documentation. The source code is on [GitHub](https://github.com/Nano-GPT-com/nanogpt-mcp).
+Each tool describes its parameters to your agent through MCP, so the agent can call it without reading the API documentation.
 
-## Prerequisites
+## Local prerequisites
 
 - A NanoGPT account with an API key ([get one here](https://nano-gpt.com/api))
 - Node.js 22.x or later
@@ -489,7 +509,7 @@ Many MCP clients stop a tool call after 60 seconds. Keep `timeout_ms` below that
 - **Discord:** Join our community for help and updates
 - **API Keys:** [nano-gpt.com/api](https://nano-gpt.com/api)
 
-## Privacy & Security
+## Privacy & Security for the local package
 
 - Your API key is stored locally and only sent to NanoGPT servers
 - The MCP server runs locally on your machine
