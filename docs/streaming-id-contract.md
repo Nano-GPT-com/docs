@@ -21,13 +21,13 @@ This document describes contract expectations for `/v1/chat/completions` streami
 - `completion_tokens_details.audio_tokens`
 - `completion_tokens_details.accepted_prediction_tokens`
 - `completion_tokens_details.rejected_prediction_tokens`
-- `reasoning_tokens` (mirror of `completion_tokens_details.reasoning_tokens`; included in `completion_tokens`)
+- `reasoning_tokens` (included in `completion_tokens`; backfilled from `completion_tokens_details.reasoning_tokens` when missing or zero, and may be populated on receipt-only fallback even when the nested field is `0`)
 - `citation_tokens`
 - `num_search_queries`
 - `cache_creation_input_tokens`
 - `cache_read_input_tokens`
-- `input_tokens` (derived uncached input tokens: `max(0, prompt_tokens - cache_creation_input_tokens - cache_read_input_tokens)`; do not add to `prompt_tokens`)
-- `cost` and `currency` (`"USD"` or `"XNO"`, when settled before response delivery)
+- `input_tokens` (uncached input tokens; preserves an explicit upstream count when present, otherwise derived as `max(0, prompt_tokens - cache_creation_input_tokens - cache_read_input_tokens)`; do not add to `prompt_tokens`)
+- `cost` and `currency` (typically `"USD"` or `"XNO"`, or `"NANO"` on some legacy/receipt paths, when settled before response delivery)
 
 If provider usage is missing or zero, server normalization may backfill final usage from `x_nanogpt_pricing.inputTokens` and `x_nanogpt_pricing.outputTokens`.
 

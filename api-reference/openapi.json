@@ -4940,7 +4940,7 @@
         "operationId": "countMessageTokens",
         "tags": ["Anthropic"],
         "summary": "Estimate input tokens for an Anthropic Messages request",
-        "description": "Returns a local input token estimate for an Anthropic Messages-format request (system, messages, tools, and tool_choice). Uses local cl100k tokenization plus Claude calibration up to 8,192 text characters (8 KiB) and switches to a fast ceil(text_chars / 4) approximation with fixed low-detail media allowances above 8 KiB. Does not invoke an upstream model or bill your balance.",
+        "description": "Returns a local input token estimate for an Anthropic Messages-format request (system, messages, tools, and tool_choice). Uses local cl100k tokenization up to 8,192 UTF-16 text characters (measured across system, message roles and content, serialized tools, and tool_choice) and switches to a fast ceil(text_chars / 4) approximation with fixed low-detail media allowances above 8,192 characters. For Claude models, tokenizer calibration applies to the text estimate on both paths. Does not invoke an upstream model or bill your balance.",
         "security": [
           { "bearerAuth": [] },
           { "apiKeyAuth": [] }
@@ -4964,19 +4964,23 @@
           },
           "400": {
             "description": "Bad Request (invalid payload or exceeded message, system, block, tool, or text limits)",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicCountTokensErrorResponse" } } }
+          },
+          "403": {
+            "description": "Forbidden (model restricted from API or region)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicCountTokensErrorResponse" } } }
           },
           "413": {
             "description": "Payload Too Large (request body exceeds 1.5 MiB)",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicCountTokensErrorResponse" } } }
           },
           "415": {
             "description": "Unsupported Media Type (requires identity or gzip with JSON Content-Type)",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicCountTokensErrorResponse" } } }
           },
           "429": {
-            "description": "Too Many Requests (rate limit: 120 requests per minute per caller)",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } }
+            "description": "Too Many Requests (rate limit: 120 requests per minute per IP)",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/AnthropicCountTokensErrorResponse" } } }
           }
         }
       }
@@ -9293,6 +9297,28 @@
           }
         }
       },
+      "AnthropicCountTokensErrorResponse": {
+        "type": "object",
+        "required": ["type", "error"],
+        "additionalProperties": false,
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "error"
+          },
+          "error": {
+            "type": "object",
+            "required": ["type", "message"],
+            "additionalProperties": true,
+            "properties": {
+              "type": { "type": "string" },
+              "message": { "type": "string" },
+              "code": { "type": "string" },
+              "param": { "type": ["string", "null"] }
+            }
+          }
+        }
+      },
       "ChatCompletionResponse": {
         "type": "object",
         "properties": {
@@ -9428,7 +9454,7 @@
               "input_tokens": {
                 "type": "integer",
                 "minimum": 0,
-                "description": "Derived uncached input tokens: max(0, prompt_tokens - cache_creation_input_tokens - cache_read_input_tokens). Do not add to prompt_tokens."
+                "description": "Uncached input tokens. Preserves an explicit upstream input_tokens value when provided; otherwise derived as max(0, prompt_tokens - cache_creation_input_tokens - cache_read_input_tokens). Do not add to prompt_tokens."
               },
               "prompt_tokens_details": {
                 "type": "object",
@@ -9492,7 +9518,7 @@
               "reasoning_tokens": {
                 "type": "integer",
                 "minimum": 0,
-                "description": "Top-level mirror of completion_tokens_details.reasoning_tokens (included in completion_tokens; omitted when reasoning ran without a provider count)."
+                "description": "Top-level reasoning token count (included in completion_tokens). Backfilled from completion_tokens_details.reasoning_tokens when missing or zero; receipt-only fallback usage may populate this field even when completion_tokens_details.reasoning_tokens is 0. Omitted when reasoning ran without a provider count."
               },
               "citation_tokens": {
                 "type": "integer",
@@ -9516,8 +9542,8 @@
               },
               "currency": {
                 "type": "string",
-                "enum": ["USD", "XNO"],
-                "description": "Currency for usage.cost (USD or XNO)."
+                "minLength": 1,
+                "description": "Currency label for usage.cost (for example USD, XNO, or legacy NANO)."
               }
             }
           },
@@ -13925,8 +13951,8 @@
           },
           "output_text": { "type": "string" },
           "usage": {
-            "type": "object",
-            "description": "Responses-format token usage. input_tokens includes cached_tokens; output_tokens includes reasoning_tokens.",
+            "type": ["object", "null"],
+            "description": "Responses-format token usage, or null when usage is not yet available (for example queued or early-failed responses). input_tokens includes cached_tokens; output_tokens includes reasoning_tokens.",
             "additionalProperties": true,
             "properties": {
               "input_tokens": {

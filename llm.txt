@@ -530,13 +530,13 @@ PRICING AND BILLING
   - `completion_tokens_details.audio_tokens`
   - `completion_tokens_details.accepted_prediction_tokens`
   - `completion_tokens_details.rejected_prediction_tokens`
-  - `reasoning_tokens` (mirror of `completion_tokens_details.reasoning_tokens`; included in `completion_tokens`)
+  - `reasoning_tokens` (included in `completion_tokens`; backfilled from `completion_tokens_details.reasoning_tokens` when missing or zero, and may be populated on receipt-only fallback even when the nested field is `0`)
   - `citation_tokens`
   - `num_search_queries`
   - `cache_creation_input_tokens`
   - `cache_read_input_tokens`
-  - `input_tokens` (derived uncached input tokens: `max(0, prompt_tokens - cache_creation_input_tokens - cache_read_input_tokens)`; do not add to `prompt_tokens`)
-  - `cost` and `currency` (`"USD"` or `"XNO"`, when settled before response delivery)
+  - `input_tokens` (uncached input tokens; preserves an explicit upstream count when present, otherwise derived as `max(0, prompt_tokens - cache_creation_input_tokens - cache_read_input_tokens)`; do not add to `prompt_tokens`)
+  - `cost` and `currency` (typically `"USD"` or `"XNO"`, or `"NANO"` on some legacy/receipt paths, when settled before response delivery)
 - Streaming consistency note: when provider-reported usage is missing or zero, server-side normalization may backfill final usage from `x_nanogpt_pricing.inputTokens` and `x_nanogpt_pricing.outputTokens`.
 - Not every provider counts reasoning tokens. When a response carries reasoning but no count, `reasoning_tokens` is left out of `usage` and `completion_tokens_details` rather than reported as 0.
 - `x_nanogpt_pricing` is an extension object (final chunk only in streaming; top-level on non-stream JSON):

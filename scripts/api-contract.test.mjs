@@ -188,6 +188,7 @@ test('token counting and usage schemas match documented cross-endpoint fields', 
 
   const countReq = schema('AnthropicCountTokensRequest');
   const countRes = schema('AnthropicCountTokensResponse');
+  const countErr = schema('AnthropicCountTokensErrorResponse');
   assert.equal(countReq({
     model: 'anthropic/claude-sonnet-5.5',
     system: 'You are concise.',
@@ -198,6 +199,20 @@ test('token counting and usage schemas match documented cross-endpoint fields', 
   assert.equal(countReq({ messages: [{ role: 'user', content: 'Hello' }] }), false);
   assert.equal(countRes({ input_tokens: 123 }), true, JSON.stringify(countRes.errors));
   assert.equal(countRes({ input_tokens: 0 }), false);
+  assert.equal(countErr({
+    type: 'error',
+    error: { type: 'invalid_request_error', message: 'Missing or invalid model' },
+  }), true, JSON.stringify(countErr.errors));
+  assert.equal(countErr({
+    type: 'error',
+    error: {
+      type: 'invalid_request_error',
+      message: 'Image cache breakpoints require a foreground native OpenAI Responses message with an image URL.',
+      code: 'unsupported_prompt_cache_control',
+      param: 'messages[0].content[1].cache_control',
+    },
+  }), true, JSON.stringify(countErr.errors));
+  assert.equal(countErr({ error: 400, message: 'legacy shape' }), false);
 
   const chatRes = schema('ChatCompletionResponse');
   assert.equal(chatRes({
@@ -223,7 +238,7 @@ test('token counting and usage schemas match documented cross-endpoint fields', 
       citation_tokens: 0,
       num_search_queries: 0,
       cost: 0.000169,
-      currency: 'USD',
+      currency: 'NANO',
     },
   }), true, JSON.stringify(chatRes.errors));
 
@@ -266,5 +281,14 @@ test('token counting and usage schemas match documented cross-endpoint fields', 
       },
       output_tokens_details: { reasoning_tokens: 12 },
     },
+  }), true, JSON.stringify(respRes.errors));
+  assert.equal(respRes({
+    id: 'resp_queued',
+    object: 'response',
+    created_at: 1800000000,
+    model: 'openai/gpt-5.1',
+    status: 'queued',
+    output: [],
+    usage: null,
   }), true, JSON.stringify(respRes.errors));
 });

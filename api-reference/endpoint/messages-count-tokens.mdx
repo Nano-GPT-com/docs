@@ -54,23 +54,25 @@ The request uses Anthropic message format and supports:
 
 ## Counting Behavior
 
-- **Up to 8,192 text characters (8 KiB):** NanoGPT runs a local `cl100k` tokenizer estimate plus multimodal token allowances for image and document blocks.
+- **Up to 8,192 text characters:** NanoGPT runs a local `cl100k` tokenizer estimate plus multimodal token allowances for image and document blocks. This threshold counts JavaScript string lengths (UTF-16 code units) across `system`, message roles and content, serialized `tools`, and `tool_choice`.
 - **Above 8,192 text characters:** NanoGPT switches to a fast `ceil(text_chars / 4)` approximation plus fixed low-detail image and document allowances.
-- **Claude calibration:** For Claude models, NanoGPT applies a tokenizer calibration adjustment (including tool overhead when `tools` is non-empty) on top of the `cl100k` text estimate because Claude tokenizers typically count more tokens than `cl100k`. Media allowances are added separately and are not scaled by text calibration.
+- **Claude calibration:** For Claude models, NanoGPT applies a tokenizer calibration adjustment (including tool overhead when `tools` is non-empty) on top of the text token estimate on **both** paths (both below and above 8,192 characters), because Claude tokenizers typically count more tokens than `cl100k`. Media allowances are added separately and are not scaled by text calibration.
 
 ## Limits
 
+Byte limits apply to encoded UTF-8 bytes; character limits apply to JavaScript string lengths (UTF-16 code units).
+
 | Limit | Value | Error status |
 | --- | --- | --- |
-| Request body size | 1.5 MiB (`1,572,864` bytes; `512 KiB` conversation budget plus `1 MiB` tool catalog budget) | `413` |
+| Request body size | 1.5 MiB (`1,572,864` bytes; 512 KiB conversation budget plus 1 MiB tool catalog budget) | `413` |
 | Content encoding | `identity` (uncompressed) or `gzip` with JSON `Content-Type` | `415` |
 | `messages` | Up to 200 messages | `400` `invalid_request_error` |
-| `system` | Up to 65,536 characters (`64 KiB`) and 100 blocks | `400` `invalid_request_error` |
+| `system` | Up to 65,536 characters and 100 blocks | `400` `invalid_request_error` |
 | Content blocks | Up to 100 blocks per message, 1,000 blocks total, and 100 image/document blocks total | `400` `invalid_request_error` |
 | `tools` | Up to 1,024 tools and 1 MiB (`1,048,576` bytes) of serialized JSON | `400` `invalid_request_error` |
-| `tool_choice` | Up to 16,384 characters (`16 KiB`) of serialized JSON | `400` `invalid_request_error` |
-| Total text | Up to 358,400 characters (`350 KiB`) across `system`, `messages`, and `tool_choice` | `400` `invalid_request_error` |
-| Rate limit | 120 requests per minute per caller | `429` `rate_limit_error` |
+| `tool_choice` | Up to 16,384 characters of serialized JSON | `400` `invalid_request_error` |
+| Total text | Up to 358,400 characters across `system`, `messages`, and `tool_choice` | `400` `invalid_request_error` |
+| Rate limit | 120 requests per minute per IP | `429` `rate_limit_error` |
 
 ## Response
 
@@ -100,5 +102,5 @@ curl -X POST https://api.nano-gpt.com/api/v1/messages/count_tokens \
 ## Notes
 
 - This is a local estimate for planning and cost control; it does not call an upstream model or bill your balance.
-- It may not exactly match a provider tokenizer, especially above the 8 KiB approximation threshold or for complex multimodal inputs.
+- It may not exactly match a provider tokenizer, especially above the 8,192-character approximation threshold or for complex multimodal inputs.
 - For generation, use `POST /api/v1/messages`. For how returned `usage` token fields work across endpoints, see [Token Counting Across Endpoints](/api-reference/endpoint/chat-completion#token-counting-across-endpoints).

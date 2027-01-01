@@ -966,7 +966,7 @@ All fields below are always present; nullable values indicate an option was not 
 
 ### Usage Object
 
-The `usage` object always includes token details:
+Completed responses include a `usage` object with token details. Queued, in-progress, or early-failed responses (including `202 Accepted` background responses) can return `"usage": null`.
 
 ```json
 {
